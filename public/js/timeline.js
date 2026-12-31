@@ -13,6 +13,9 @@ export const MODES = {
 };
 export const COLORS = ['#4aa8ff', '#ff8a3c', '#a86bff', '#ff6f91', '#35d3c3', '#ffd03a', '#79dd62', '#ff7ad9'];
 const INTRO = 2.4, HOLD = 3, FPS = 60;
+export const CUT = .65; // độ dài một lần chuyển ảnh, giây
+// Đang ở giây thứ mấy của file video tại thời điểm t của phim (hết đoạn thì đứng ở hình cuối)
+export const footage = (it, t) => Math.min(it.m.start + clamp(t - it.s, 0, it.len + CUT), Math.max(it.m.start, it.m.dur - .05));
 
 const ease = u => { const s = u * u * (3 - 2 * u); return lerp(s, .5 - Math.cos(Math.PI * u) / 2, .5); };
 
@@ -45,8 +48,18 @@ export function buildTimeline(trip, countryOf = () => null) {
     if (i < 0) { i = places.length; places.push({ lnglat: s.lnglat, vec: toVec(s.lnglat), name: s.name, cc: s.cc, windows: [], hits: [], color: COLORS[(i + 2) % COLORS.length] }); }
     return i;
   });
-  const legs = [], pairs = new Map();
+  const legs = [], pairs = new Map(), shows = [];
   let t = INTRO;
+  // Dừng lại chiếu ảnh, video của một điểm
+  const show = i => {
+    const list = stops[i].media || []; if (!list.length) return;
+    const t0 = t + .15; let s = t0;
+    const items = list.map(m => { const len = m.type === 'video' ? m.len : trip.settings.photoTime, it = { m, s, len, cut: Math.min(CUT, len * .7) }; s += len; // ảnh hiện ngắn thì hiệu ứng vào cũng phải ngắn theo
+      return it; });
+    shows.push({ i, t0, t1: s + CUT, items, name: stops[i].name, cc: stops[i].cc, place: placeOf[i], vec: places[placeOf[i]].vec });
+    t = s + CUT + .1;
+  };
+  show(0);
   for (let i = 1; i < stops.length; i++) {
     const a = stops[i - 1], b = stops[i], mode = MODES[b.mode] ? b.mode : 'plane', M = MODES[mode];
     const pa = placeOf[i - 1], pb = placeOf[i], key = [Math.min(pa, pb), Math.max(pa, pb)].join();
@@ -59,6 +72,7 @@ export function buildTimeline(trip, countryOf = () => null) {
     const dur = (.75 + .33 * Math.log2(1 + km / 250)) * (M.lift ? 1 : 1.45) / speed;
     legs.push({ i, mode, path, km, t0: t, t1: t + dur, color: COLORS[(i - 1) % COLORS.length], from: pa, to: pb });
     t += dur + .22 / speed;
+    show(i);
   }
   const tEnd = t + .25, pull = legs.length ? 1.7 : 0, duration = tEnd + pull + HOLD;
   const legAt = x => { let k = -1; for (let i = 0; i < legs.length; i++) if (x >= legs[i].t0) k = i; return k; };
@@ -83,10 +97,13 @@ export function buildTimeline(trip, countryOf = () => null) {
   const first = places[placeOf[0]].vec, [fLng, fLat] = toLngLat(first);
   const start = toVec([fLng - 38, clamp(fLat * .4, -40, 40)]);
   for (let i = 0; i < n; i++) {
-    const x = i / FPS;
+    const x = i / FPS, stay = shows.find(s => x >= s.t0 && x < s.t1 - .3);
     if (x < INTRO - .35) {
       const u = smooth(.35, INTRO - .9, x);
       C[i] = slerp(start, first, u); S[i] = x < 1.15 ? -1.42 : (legs.length ? legS[0] : fit(.004)); B[i] = 0;
+    } else if (stay) { // đang chiếu ảnh: nhích lại gần chỗ đó
+      const k = Math.max(0, legAt(x));
+      C[i] = stay.vec; S[i] = Math.min(12.2, (legs.length ? legS[k] : fit(.004)) + .5); B[i] = legs.length ? (k % 2 ? 1 : -1) * (6 + (k * 5) % 7) : 0;
     } else if (x >= tEnd - .2 && legs.length) {
       C[i] = endCenter; S[i] = sAll - .06 * clamp((x - tEnd) / (pull + HOLD)); B[i] = 0;
     } else if (legs.length) {
@@ -120,7 +137,7 @@ export function buildTimeline(trip, countryOf = () => null) {
   const stats = { places: places.length, legs: legs.length, countries: new Set(stops.map(countryOf).filter(Boolean)).size, km: Math.round(legs.reduce((a, l) => a + l.km, 0)), byMode };
 
   return {
-    duration, legs, places, countries, stats, tEnd, intro: INTRO, pull, legAt, progress,
+    duration, legs, shows, places, countries, stats, tEnd, intro: INTRO, pull, legAt, progress,
     camera(x) {
       const f = clamp(x * FPS, 0, n - 1), i = Math.floor(f), j = Math.min(n - 1, i + 1), u = f - i;
       const s = lerp(Ss[i], Ss[j], u);

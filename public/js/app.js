@@ -1,30 +1,38 @@
 import { Scene, FRAMES, MAPS } from './scene.js';
-import { buildTimeline, MODES, COLORS } from './timeline.js';
+import { buildTimeline, footage, MODES, COLORS } from './timeline.js';
 import { search, searchVi, nameAt, countryAt, roadRoute } from './places.js';
-import { exportVideo } from './exporter.js';
+import { exportVideo, DUCK } from './exporter.js';
+import { Media } from './media.js';
 import { kmBetween, clamp } from './geo.js';
 
 const $ = id => document.getElementById(id), KEY = 'travel-recap';
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(Boolean)); return e; };
 const uid = () => Math.random().toString(36).slice(2, 9);
-const DEFAULTS = { title: 'Recap 2026', aspect: '16:9', map: 'satellite', lang: 'vi', speed: 1, vehicleSize: 1, quality: '1080', fps: '30' };
+const DEFAULTS = { title: 'Recap 2026', aspect: '16:9', map: 'satellite', lang: 'vi', speed: 1, vehicleSize: 1, photoStyle: 'cards', photoTime: 2.4, quality: '1080', fps: '30' };
 
 // Chuyến mẫu cho người mở lần đầu
 const sample = () => [['TP. Hồ Chí Minh', 'VN', 106.7009, 10.7769, 'plane'], ['Đà Lạt', 'VN', 108.4376, 11.9402, 'motorbike'], ['Hà Nội', 'VN', 105.8542, 21.0285, 'plane'], ['Bangkok', 'TH', 100.5018, 13.7563, 'plane'], ['TP. Hồ Chí Minh', 'VN', 106.7009, 10.7769, 'plane']].map(([name, cc, lng, lat, mode]) => ({ id: uid(), name, cc, lnglat: [lng, lat], mode }));
 // Bản chạy trên máy có server.js nên lưu được vào thư mục videos; bản trên mạng thì chỉ tải về
 const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 
+const PHOTO = [.2, 30]; // thời gian hiện một ảnh, giây: ít nhất, nhiều nhất
 function clean(raw) {
   const ok = v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) && Math.abs(v[1]) <= 90;
   if (!raw || !Array.isArray(raw.stops)) throw new Error('File này không phải hành trình đã lưu từ trang này.');
   const settings = { ...DEFAULTS, ...raw.settings };
   if (!FRAMES[settings.aspect]) settings.aspect = DEFAULTS.aspect;
   if (!MAPS[settings.map]) settings.map = DEFAULTS.map;
-  return { settings, stops: raw.stops.filter(s => ok(s.lnglat)).map(s => ({ id: s.id || uid(), name: String(s.name || 'Điểm'), cc: /^[A-Z]{2}$/.test(s.cc) ? s.cc : null, lnglat: s.lnglat, mode: MODES[s.mode] ? s.mode : 'plane', straight: !!s.straight, road: Array.isArray(s.road?.coords) ? s.road : undefined })) };
+  if (settings.photoStyle !== 'full') settings.photoStyle = 'cards';
+  settings.photoTime = clamp(+settings.photoTime || DEFAULTS.photoTime, ...PHOTO);
+  const media = list => (Array.isArray(list) ? list : []).filter(m => /^[a-z0-9]+$/.test(m?.id)).map(m => {
+    if (m.type !== 'video') return { id: m.id, type: 'image', name: String(m.name || '') };
+    const dur = Math.max(.1, +m.dur || .1), start = clamp(+m.start || 0, 0, Math.max(0, dur - .5)); return { id: m.id, type: 'video', name: String(m.name || ''), dur, start, len: clamp(+m.len || 1, Math.min(1, dur - start), dur - start), sound: !!m.sound, hasSound: !!m.hasSound };
+  });
+  return { settings, stops: raw.stops.filter(s => ok(s.lnglat)).map(s => ({ id: s.id || uid(), name: String(s.name || 'Điểm'), cc: /^[A-Z]{2}$/.test(s.cc) ? s.cc : null, lnglat: s.lnglat, mode: MODES[s.mode] ? s.mode : 'plane', straight: !!s.straight, road: Array.isArray(s.road?.coords) ? s.road : undefined, media: media(s.media) })) };
 }
-let trip; try { trip = clean(JSON.parse(localStorage.getItem(KEY))); } catch { trip = { settings: { ...DEFAULTS }, stops: sample() }; }
+let trip, restored = false; try { trip = clean(JSON.parse(localStorage.getItem(KEY))); restored = true; } catch { trip = { settings: { ...DEFAULTS }, stops: sample() }; }
 
-const scene = new Scene($('stage'));
+const scene = new Scene($('stage')), media = scene.media = new Media();
 let tl = null, now = 0, playing = false, picking = false, busy = false, last = 0, track = null, player = null;
 const note = (text = '') => { $('note').textContent = text; };
 
@@ -38,16 +46,26 @@ function rebuild({ list = true, keep = true } = {}) {
   if (list) drawStops();
   drawMarks(); save(); draw(); syncPlayer();
 }
-function draw() { if (picking) { drawPick(); } else if (tl && scene.map) scene.render(now); updateClock(); }
+function draw() { if (picking) { drawPick(); } else if (tl && scene.map) scene.render(now); syncClips(); updateClock(); }
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 function updateClock() { const d = tl?.duration || 0; $('clock').textContent = `${mmss(now)} / ${mmss(d)}`; $('seek').max = d || 1; $('seek').value = now; }
-function drawMarks() { $('marks').replaceChildren(...(tl?.legs || []).map(l => { const i = el('i'); i.style.cssText = `left:${l.t0 / tl.duration * 100}%;width:${(l.t1 - l.t0) / tl.duration * 100}%;background:${l.color}`; i.title = `${trip.stops[l.i - 1].name} → ${trip.stops[l.i].name}`; return i; })); }
+function drawMarks() { $('marks').replaceChildren(...(tl?.legs || []).map(l => { const i = el('i'); i.style.cssText = `left:${l.t0 / tl.duration * 100}%;width:${(l.t1 - l.t0) / tl.duration * 100}%;background:${l.color}`; i.title = `${trip.stops[l.i - 1].name} → ${trip.stops[l.i].name}`; return i; }), ...(tl?.shows || []).map(s => { const i = el('i', { className: 'show', title: `Ảnh ở ${s.name}` }); i.style.left = s.t0 / tl.duration * 100 + '%'; i.style.width = (s.t1 - s.t0) / tl.duration * 100 + '%'; return i; })); }
+// Cho các đoạn video trong ảnh chạy khớp với đồng hồ của phim
+function syncClips() {
+  const want = new Map(); let loud = false;
+  if (tl && !picking && !busy) for (const sh of tl.shows) if (now > sh.t0 - 1.5 && now <= sh.t1) for (const it of sh.items) if (it.m.type === 'video' && now > it.s - 1.5) {
+    const run = playing && now >= it.s && now < it.s + it.len, sound = it.m.sound && run; loud ||= sound;
+    want.set(it.m.id, { time: footage(it, now), run, sound });
+  }
+  media.sync(want, () => { if (!playing && !busy) draw(); });
+  if (player) player.volume = loud ? DUCK : 1;
+}
 
 // ---------- Danh sách điểm ----------
 const flagImg = cc => cc ? el('img', { className: 'flag', src: `/vendor/flag-icons/flags/4x3/${cc.toLowerCase()}.svg`, alt: cc }) : el('span', { className: 'flag' });
 let openPop = null;
-const closePops = () => { openPop?.remove(); openPop = null; $('moreMenu').hidden = true; $('more').setAttribute('aria-expanded', 'false'); };
-document.addEventListener('click', e => { if (!e.target.closest('.pop, .modebtn, #more')) closePops(); if (!e.target.closest('.find')) $('results').hidden = true; });
+const closePops = () => { openPop?.parentElement?.querySelector('[aria-expanded=true]')?.setAttribute('aria-expanded', 'false'); openPop?.remove(); openPop = null; $('moreMenu').hidden = true; $('more').setAttribute('aria-expanded', 'false'); };
+document.addEventListener('click', e => { if (!e.target.closest('.pop, .modebtn, .thumb, #more')) closePops(); if (!e.target.closest('.find')) $('results').hidden = true; });
 
 let dragId = null;
 function drawStops() {
@@ -61,13 +79,70 @@ function drawStops() {
     const grip = el('button', { className: 'grip', textContent: '⠿', title: 'Kéo để đổi thứ tự (hoặc Alt + mũi tên khi đang ở ô tên)', tabIndex: -1, draggable: true });
     grip.ondragstart = e => { dragId = s.id; li.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', s.name); e.dataTransfer.setDragImage(li, 10, 10); };
     grip.ondragend = () => { dragId = null; li.classList.remove('drag'); for (const o of $('stops').children) o.classList.remove('over'); };
-    li.ondragover = e => { if (dragId) { e.preventDefault(); for (const o of $('stops').children) o.classList.toggle('over', o === li); } };
-    li.ondrop = e => { e.preventDefault(); const from = trip.stops.findIndex(x => x.id === dragId); if (from >= 0) move(from, from < i ? i - 1 : i); };
+    li.ondragleave = e => { if (!li.contains(e.relatedTarget)) li.classList.remove('files'); };
+    li.ondragover = e => { if (hasFiles(e)) { e.preventDefault(); li.classList.add('files'); } if (dragId) { e.preventDefault(); for (const o of $('stops').children) o.classList.toggle('over', o === li); } };
+    li.ondrop = e => { e.preventDefault(); li.classList.remove('files'); if (hasFiles(e)) { addMedia(s, [...e.dataTransfer.files]); return; } const from = trip.stops.findIndex(x => x.id === dragId); if (from >= 0) move(from, from < i ? i - 1 : i); };
+    const pic = el('button', { className: 'addpic', title: 'Thêm ảnh, video cho điểm này (hoặc kéo file thả vào đây)', ariaLabel: `Thêm ảnh, video cho ${s.name}`, innerHTML: PIC, onclick: () => { addTo = s; $('mediaIn').click(); } });
     const del = el('button', { textContent: '✕', title: `Bỏ ${s.name}`, ariaLabel: `Bỏ ${s.name}`, onclick: () => { trip.stops.splice(i, 1); fixRoads(); rebuild(); } });
-    li.append(el('div', { className: 'stop' }, flagImg(s.cc), name, grip, del));
+    li.append(el('div', { className: 'stop' }, flagImg(s.cc), name, pic, grip, del));
+    if (s.media?.length) li.append(picRow(s));
     return li;
   }));
 }
+
+// ---------- Ảnh, video của từng điểm ----------
+const PIC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h7"/><path d="m4 16 4.5-4.5a1.5 1.5 0 0 1 2.1 0L18 19"/><path d="M19 3v6M16 6h6"/></svg>';
+let addTo = null, loading = null;
+const hasFiles = e => !dragId && [...(e.dataTransfer?.types || [])].includes('Files');
+// Thả trượt ra ngoài danh sách thì trình duyệt không được mở file đè lên trang
+addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
+addEventListener('drop', e => { if (hasFiles(e) && !e.defaultPrevented) { e.preventDefault(); note('Thả ảnh vào đúng tên một điểm ở danh sách bên trái.'); } });
+$('mediaIn').onchange = async e => { const list = [...e.target.files]; e.target.value = ''; if (addTo && list.length) await addMedia(addTo, list); };
+async function addMedia(s, list) {
+  let ok = 0, unsaved = false; const bad = [];
+  for (const [i, f] of list.entries()) {
+    note(`Đang đọc ${i + 1}/${list.length}: ${f.name}`);
+    try { const m = await media.add(f); unsaved ||= m.unsaved; delete m.unsaved; (s.media ||= []).push(m); ok++; } catch (err) { console.warn(err, err.cause); bad.push(err.message); }
+  }
+  if (!trip.stops.includes(s)) return;
+  if (ok) { rebuild(); showPic(s, s.media[s.media.length - ok]); }
+  note(bad.length ? bad[0] + (bad.length > 1 ? ` (và ${bad.length - 1} file khác không đọc được)` : '') : unsaved ? 'Trình duyệt hết chỗ lưu: ảnh dùng được bây giờ nhưng sẽ mất khi đóng trang.' : `Đã thêm ${ok} ảnh, video vào ${s.name}.`);
+}
+const itemOf = m => { for (const sh of tl?.shows || []) for (const it of sh.items) if (it.m === m) return it; };
+function showPic(s, m, late) { const it = itemOf(m); if (!it) return; stopPicking(); now = late ? it.s + it.len - .1 : it.s + Math.min(1, it.len * .6); draw(); syncPlayer(); }
+const num = x => x.toLocaleString('vi-VN', { maximumFractionDigits: 2, useGrouping: false }), secs = x => num(+x.toFixed(1)) + ' giây';
+function picRow(s) {
+  const row = el('div', { className: 'pics' });
+  s.media.forEach((m, i) => {
+    const b = el('button', { className: 'thumb', title: m.name, ariaLabel: `Chỉnh ${m.name}` }, m.type === 'video' ? el('small', { textContent: mmss(Math.round(m.len)) }) : null);
+    b.dataset.id = m.id; b.setAttribute('aria-expanded', 'false'); if (media.thumbs.has(m.id)) b.style.backgroundImage = `url(${media.thumbs.get(m.id)})`;
+    b.onclick = () => { const was = b.getAttribute('aria-expanded') === 'true'; closePops(); if (was) return; setPlaying(false); showPic(s, m); b.setAttribute('aria-expanded', 'true'); openPop = picPop(s, m, i, b); row.append(openPop); openPop.scrollIntoView({ block: 'nearest' }); };
+    row.append(b);
+  });
+  return row;
+}
+function picPop(s, m, i, b) {
+  const reopen = () => { rebuild(); $('stops').querySelector(`.thumb[data-id="${m.id}"]`)?.click(); };
+  const swap = d => { s.media.splice(i, 1); s.media.splice(i + d, 0, m); reopen(); };
+  const pop = el('div', { className: 'pop' }, el('p', { textContent: m.name, title: m.name }));
+  if (m.type === 'video') {
+    const slide = (label, min, max, get, set, late) => { const out = el('output', { value: secs(get()) }), inp = el('input', { type: 'range', min, max, step: .1 }); inp.value = get(); inp.oninput = () => { set(+inp.value); out.value = secs(get()); sync(); rebuild({ list: false }); showPic(s, m, late); b.querySelector('small').textContent = mmss(Math.round(m.len)); }; const l = el('label', {}, label, out, inp); l.refresh = () => { inp.max = max; inp.value = get(); out.value = secs(get()); }; return l; };
+    const min = Math.min(1, m.dur), len = slide('Dài ', min, Math.min(20, m.dur), () => m.len, v => { m.len = v; m.start = Math.min(m.start, m.dur - v); }, true), from = slide('Bắt đầu từ ', 0, Math.max(0, m.dur - min), () => m.start, v => { m.start = v; m.len = Math.min(m.len, m.dur - v); });
+    const sync = () => { len.refresh(); from.refresh(); };
+    pop.append(from, len);
+    if (m.hasSound) { const c = el('input', { type: 'checkbox', checked: m.sound, onchange: () => { m.sound = c.checked; save(); draw(); } }); pop.append(el('label', { className: 'tick' }, c, 'Bật tiếng gốc của video')); }
+  }
+  pop.append(el('div', { className: 'row' }, el('button', { textContent: '← Trước', disabled: !i, onclick: () => swap(-1) }), el('button', { textContent: 'Sau →', disabled: i === s.media.length - 1, onclick: () => swap(1) }), el('button', { textContent: 'Bỏ', onclick: () => { s.media.splice(i, 1); closePops(); rebuild(); } })));
+  return pop;
+}
+// Nạp ảnh đã cất từ lần trước; ảnh nào mất file thì bỏ ra
+async function loadMedia() {
+  const all = trip.stops.flatMap(s => s.media || []), gone = new Set(); let next = 0;
+  await Promise.all([1, 2, 3].map(async () => { while (next < all.length) { const m = all[next++]; if (!(await media.load(m))) gone.add(m); } }));
+  if (gone.size) { for (const s of trip.stops) s.media = (s.media || []).filter(m => !gone.has(m)); note(`${gone.size} ảnh, video không còn trong trình duyệt này nên đã bỏ ra. Thêm lại từ file gốc nếu cần.`); }
+  if (all.length) rebuild();
+}
+
 function move(from, to) { to = clamp(to, 0, trip.stops.length - 1); if (from === to) { drawStops(); return; } const [s] = trip.stops.splice(from, 1); trip.stops.splice(to, 0, s); fixRoads(); rebuild(); }
 function legRow(s, i) {
   const M = MODES[s.mode], row = el('div', { className: 'leg' }); row.style.setProperty('--c', COLORS[(i - 1) % COLORS.length]);
@@ -106,7 +181,7 @@ function fixRoads() {
 
 function addStop({ name, cc, lnglat }) {
   const prev = trip.stops.at(-1), km = prev ? kmBetween(prev.lnglat, lnglat) : 0;
-  trip.stops.push({ id: uid(), name, cc: cc || countryAt(scene.countries, lnglat), lnglat: lnglat.map(x => +x.toFixed(5)), mode: !prev ? 'plane' : km > 700 ? 'plane' : trip.stops.length > 1 && prev.mode !== 'plane' ? prev.mode : 'motorbike' });
+  trip.stops.push({ id: uid(), name, media: [], cc: cc || countryAt(scene.countries, lnglat), lnglat: lnglat.map(x => +x.toFixed(5)), mode: !prev ? 'plane' : km > 700 ? 'plane' : trip.stops.length > 1 && prev.mode !== 'plane' ? prev.mode : 'motorbike' });
   fixRoads(); rebuild(); $('stops').scrollTop = 1e6;
   if (trip.stops.length > 1 && !picking) seekLeg(trip.stops.length - 1);
 }
@@ -155,7 +230,7 @@ document.addEventListener('keydown', e => { if (e.code === 'Space' && !e.target.
 
 // ---------- Tuỳ chỉnh ----------
 const speedName = v => v < .8 ? 'chậm' : v > 1.25 ? 'nhanh' : 'vừa';
-function fillSettings() { const s = trip.settings; $('title').value = s.title; for (const k of ['aspect', 'map', 'lang', 'quality', 'fps']) $(k).value = s[k]; $('speed').value = s.speed; $('vsize').value = s.vehicleSize; $('speedOut').value = speedName(s.speed); $('vsizeOut').value = Math.round(s.vehicleSize * 100) + '%'; }
+function fillSettings() { const s = trip.settings; $('title').value = s.title; for (const k of ['aspect', 'map', 'lang', 'quality', 'fps', 'photoStyle']) $(k).value = s[k]; $('photoTime').value = num(s.photoTime); $('speed').value = s.speed; $('vsize').value = s.vehicleSize; $('speedOut').value = speedName(s.speed); $('vsizeOut').value = Math.round(s.vehicleSize * 100) + '%'; }
 $('title').oninput = e => { trip.settings.title = e.target.value; if (now > 1.2 && !playing) now = .8; save(); draw(); };
 $('lang').onchange = e => { trip.settings.lang = e.target.value; save(); draw(); };
 $('quality').onchange = e => { trip.settings.quality = e.target.value; save(); };
@@ -163,6 +238,13 @@ $('fps').onchange = e => { trip.settings.fps = e.target.value; save(); };
 $('aspect').onchange = e => { trip.settings.aspect = e.target.value; fitStage(); rebuild({ list: false }); };
 $('map').onchange = async e => { const v = e.target.value; note('Đang đổi bản đồ…'); try { await scene.setTheme(v); trip.settings.map = v; note(); } catch { e.target.value = trip.settings.map; note('Không tải được bản đồ này. Kiểm tra mạng rồi thử lại.'); } save(); draw(); };
 $('speed').oninput = e => { const part = tl ? now / tl.duration : 0; trip.settings.speed = +e.target.value; $('speedOut').value = speedName(trip.settings.speed); rebuild({ list: false }); if (tl) { now = part * tl.duration; draw(); } };
+$('photoStyle').onchange = e => { trip.settings.photoStyle = e.target.value; save(); draw(); };
+// Gõ được cả 0,5 lẫn 0.5; đang gõ dở thì chưa đổi, rời ô mới sửa lại cho đúng khoảng
+const readPhoto = () => { const v = $('photoTime').value.trim().replace(',', '.'); return /^\d*\.?\d+$|^\d+\.$/.test(v) ? +v : NaN; };
+const setPhoto = v => { if (v === trip.settings.photoTime) return; trip.settings.photoTime = v; rebuild({ list: false }); };
+$('photoTime').oninput = () => { const v = readPhoto(); if (v >= PHOTO[0] && v <= PHOTO[1]) setPhoto(v); };
+$('photoTime').onchange = () => { const v = readPhoto(); if (v < PHOTO[0] || v > PHOTO[1]) note(`Mỗi ảnh hiện từ ${num(PHOTO[0])} đến ${PHOTO[1]} giây.`); if (!Number.isNaN(v)) setPhoto(clamp(v, ...PHOTO)); $('photoTime').value = num(trip.settings.photoTime); };
+$('photoTime').onkeydown = e => { const d = { ArrowUp: .1, ArrowDown: -.1 }[e.key]; if (d) { e.preventDefault(); setPhoto(+clamp(trip.settings.photoTime + d, ...PHOTO).toFixed(2)); $('photoTime').value = num(trip.settings.photoTime); } if (e.key === 'Enter') e.target.blur(); };
 $('vsize').oninput = e => { trip.settings.vehicleSize = +e.target.value; $('vsizeOut').value = Math.round(e.target.value * 100) + '%'; save(); draw(); };
 $('music').onclick = () => { if (track) { track = null; player.pause(); player = null; $('music').textContent = 'Chọn file nhạc'; } else $('musicIn').click(); };
 $('musicIn').onchange = async e => {
@@ -171,9 +253,23 @@ $('musicIn').onchange = async e => {
   catch { track = null; note('Không đọc được file nhạc này. Thử file MP3, M4A hoặc WAV.'); }
 };
 $('more').onclick = () => { const show = $('moreMenu').hidden; closePops(); $('moreMenu').hidden = !show; $('more').setAttribute('aria-expanded', String(show)); };
-$('saveFile').onclick = () => { closePops(); const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(trip, null, 1)], { type: 'application/json' })), download: `${trip.settings.title || 'hanh-trinh'}.json` }); a.click(); };
+// Có ảnh thì file lưu gồm: dòng "RECAP1", độ dài phần mô tả, phần mô tả JSON, rồi nội dung từng ảnh/video nối nhau
+$('saveFile').onclick = () => {
+  closePops(); const name = trip.settings.title || 'hanh-trinh', ids = [...new Set(trip.stops.flatMap(s => (s.media || []).map(m => m.id)))].filter(id => media.files.has(id));
+  let blob; if (!ids.length) blob = new Blob([JSON.stringify(trip, null, 1)], { type: 'application/json' }); else {
+    const files = ids.map(id => media.files.get(id)), head = new TextEncoder().encode(JSON.stringify({ ...trip, files: files.map((f, i) => ({ id: ids[i], size: f.size, type: f.type })) }));
+    blob = new Blob([`RECAP1\n${head.length}\n`, head, ...files]);
+  }
+  const a = el('a', { href: URL.createObjectURL(blob), download: name + (ids.length ? '.recap' : '.json') }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4);
+};
+async function readTrip(f) {
+  const m = /^RECAP1\n(\d+)\n/.exec(await f.slice(0, 40).text()); if (!m) return JSON.parse(await f.text());
+  let at = m[0].length + +m[1]; const head = JSON.parse(await f.slice(m[0].length, at).text());
+  for (const { id, size, type } of Array.isArray(head.files) ? head.files : []) { const b = f.slice(at, at += size, type); media.files.set(id, b); await media.keep(id, b).catch(e => console.warn(e)); }
+  return head;
+}
 $('openFile').onclick = () => { closePops(); $('fileIn').click(); };
-$('fileIn').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { trip = clean(JSON.parse(await f.text())); fillSettings(); await scene.setTheme(trip.settings.map); fitStage(); fixRoads(); rebuild({ keep: false }); note(); } catch (err) { note(err instanceof SyntaxError ? 'File này không phải hành trình đã lưu từ trang này.' : err.message); } };
+$('fileIn').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { trip = clean(await readTrip(f)); await loadMedia(); note('Đang mở…'); fillSettings(); await scene.setTheme(trip.settings.map); fitStage(); fixRoads(); rebuild({ keep: false }); note(); } catch (err) { note(err instanceof SyntaxError ? 'File này không phải hành trình đã lưu từ trang này.' : err.message); } };
 $('clearAll').onclick = () => { closePops(); if (trip.stops.length && confirm(`Xoá cả ${trip.stops.length} điểm? Muốn giữ lại thì lưu ra file trước.`)) { trip.stops = []; rebuild({ keep: false }); } };
 
 // ---------- Xuất video ----------
@@ -181,12 +277,12 @@ let abort = null, fileName = '', blobUrl = null, awake = null;
 const panel = name => { for (const k of ['working', 'done', 'failed']) $(k).hidden = k !== name; if (!$('dlg').open) $('dlg').showModal(); };
 const left = s => s < 60 ? `${Math.ceil(s)} giây` : `${Math.floor(s / 60)} phút ${Math.round(s % 60)} giây`;
 $('export').onclick = async () => {
-  stopPicking(); playing = false; syncPlayer(); await Promise.all([...waiting.values()]); await new Promise(r => setTimeout(r));
-  busy = true; abort = new AbortController(); $('prog').value = 0; $('progText').textContent = 'Đang chuẩn bị…'; panel('working');
+  stopPicking(); playing = false; syncPlayer(); await Promise.all([loading, ...waiting.values()]); await new Promise(r => setTimeout(r));
+  busy = true; syncClips(); abort = new AbortController(); $('prog').value = 0; $('progText').textContent = 'Đang chuẩn bị…'; panel('working');
   const S = trip.settings;
   try {
     awake = await navigator.wakeLock?.request('screen').catch(() => null);
-    const r = await exportVideo({ scene, tl, quality: +S.quality, fps: +S.fps, music: track, signal: abort.signal, onProgress: (p, eta) => { $('prog').value = p; $('progText').textContent = `${Math.floor(p * 100)}%` + (eta == null ? '' : `, còn khoảng ${left(eta)}`); } });
+    const r = await exportVideo({ scene, tl, media, quality: +S.quality, fps: +S.fps, music: track, signal: abort.signal, onProgress: (p, eta) => { $('prog').value = p; $('progText').textContent = `${Math.floor(p * 100)}%` + (eta == null ? '' : `, còn khoảng ${left(eta)}`); } });
     const d = new Date(), two = n => String(n).padStart(2, '0');
     fileName = `${(S.title || 'Hành trình').replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'Hành trình'} ${S.aspect.replace(':', 'x')} ${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}.mp4`;
     if (blobUrl) URL.revokeObjectURL(blobUrl); blobUrl = URL.createObjectURL(r.blob);
@@ -222,5 +318,6 @@ try {
   new ResizeObserver(() => { if (!busy) { fitStage(); draw(); } }).observe($('stagebox'));
   fixRoads(); rebuild();
   scene.flagsReady().then(draw);
+  (loading = loadMedia()).then(() => restored && media.sweep(new Set(trip.stops.flatMap(s => (s.media || []).map(m => m.id))))).catch(e => console.warn(e));
   Object.assign(window, { scene, app: { get tl() { return tl; }, get trip() { return trip; }, seek(t) { now = t; draw(); }, rebuild, fixRoads } });
 } catch (e) { console.error(e); note('Không mở được bản đồ: ' + e.message + '. Cần trình duyệt có WebGL (nên dùng Google Chrome).'); }

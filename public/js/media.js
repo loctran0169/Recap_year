@@ -1,0 +1,124 @@
+// Ảnh và video của từng điểm: cất trong IndexedDB của trình duyệt, giải mã để xem thử và để xuất.
+import { Input, BlobSource, ALL_FORMATS, CanvasSink, AudioBufferSink } from 'mediabunny';
+import { footage } from './timeline.js';
+
+const PREVIEW = 1600;
+let db;
+const store = async (mode, fn) => {
+  db ||= new Promise((ok, no) => { const r = indexedDB.open('travel-recap', 1); r.onupgradeneeded = () => r.result.createObjectStore('files'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+  const tx = (await db).transaction('files', mode), req = fn(tx.objectStore('files'));
+  return new Promise((ok, no) => { tx.oncomplete = () => ok(req?.result); tx.onerror = tx.onabort = () => no(tx.error || req?.error); });
+};
+const canvasOf = (src, w, h, edge) => {
+  const k = Math.min(1, edge / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+  const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height); return c;
+};
+async function decodeImage(blob, edge) { const b = await createImageBitmap(blob); try { return { c: canvasOf(b, b.width, b.height, edge), w: b.width, h: b.height }; } finally { b.close(); } }
+const openVideo = blob => new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+
+export class Media {
+  files = new Map(); pics = new Map(); thumbs = new Map(); els = new Map(); out = null;
+
+  async add(file) {
+    const id = Math.random().toString(36).slice(2, 12), ext = file.name.split('.').pop().toLowerCase();
+    const isVideo = file.type.startsWith('video/') || ['mov', 'mp4', 'm4v', 'webm', 'mkv'].includes(ext);
+    let m;
+    if (isVideo) {
+      const input = openVideo(file);
+      try {
+        const v = await input.getPrimaryVideoTrack().catch(() => null);
+        if (!v || !(await v.canDecode())) throw new Error(`Trình duyệt không đọc được video ${file.name}. Thử file MP4 (H.264).`);
+        const dur = await v.computeDuration();
+        m = { id, type: 'video', name: file.name, dur, start: 0, len: Math.min(5, dur), sound: false, hasSound: !!(await input.getPrimaryAudioTrack().catch(() => null)) };
+      } finally { input.dispose(); }
+    } else m = { id, type: 'image', name: file.name };
+    this.files.set(id, file);
+    try { await this.decode(m); } catch (e) {
+      this.files.delete(id);
+      throw new Error(/^hei[cf]$/.test(ext) ? `Chrome không mở được ảnh HEIC (${file.name}). Xuất ảnh đó sang JPEG rồi thêm lại.` : `Không đọc được ${file.name}. Thử ảnh JPG, PNG, WebP hoặc video MP4.`, { cause: e });
+    }
+    navigator.storage?.persist?.().catch(() => {});
+    await this.keep(id, file).catch(e => { console.warn(e); m.unsaved = true; });
+    return m;
+  }
+  keep(id, blob) { return store('readwrite', s => s.put(blob, id)); }
+
+  // Nạp lại khi mở trang; trả về false nếu file không còn
+  async load(m) {
+    if (this.pics.has(m.id)) return true;
+    try {
+      if (!this.files.has(m.id)) { const f = await store('readonly', s => s.get(m.id)); if (!f) return false; this.files.set(m.id, f); }
+      await this.decode(m); return true;
+    } catch (e) { console.warn(m.name, e); return false; }
+  }
+  async decode(m) {
+    const blob = this.files.get(m.id); let c;
+    if (m.type === 'image') { const r = await decodeImage(blob, PREVIEW); c = r.c; } else {
+      const input = openVideo(blob);
+      try {
+        const v = await input.getPrimaryVideoTrack(), at = await v.getFirstTimestamp(), s = await new CanvasSink(v).getCanvas(Math.max(at, m.start + .1)) || await new CanvasSink(v).getCanvas(at);
+        c = canvasOf(s.canvas, s.canvas.width, s.canvas.height, 960);
+      } finally { input.dispose(); }
+    }
+    this.pics.set(m.id, c); this.thumbs.set(m.id, canvasOf(c, c.width, c.height, 160).toDataURL('image/jpeg', .8));
+  }
+  // Dọn file không còn thuộc hành trình nào đang mở
+  async sweep(used) { const keys = await store('readonly', s => s.getAllKeys()); const old = keys.filter(k => !used.has(k)); if (old.length) await store('readwrite', s => { for (const k of old) s.delete(k); }); }
+
+  // Hình của một ảnh/video để vẽ ngay bây giờ
+  frame(m) {
+    const o = this.out?.frames.get(m.id); if (o) return { src: o, w: o.width, h: o.height };
+    const v = this.els.get(m.id); if (v && !this.out && v.readyState >= 2 && v.videoWidth) return { src: v, w: v.videoWidth, h: v.videoHeight };
+    const c = this.pics.get(m.id); return c ? { src: c, w: c.width, h: c.height } : null;
+  }
+
+  // ---------- Xem thử: các thẻ <video> chạy bám theo đồng hồ của phim ----------
+  sync(want, redraw) {
+    for (const [id, v] of this.els) if (!want.has(id)) v.pause();
+    for (const [id, { time, run, sound }] of want) {
+      let v = this.els.get(id);
+      if (!v) { if (!this.files.has(id)) continue; v = document.createElement('video'); v.playsInline = true; v.preload = 'auto'; v.src = URL.createObjectURL(this.files.get(id)); v.onseeked = v.onloadeddata = () => { if (v.paused) redraw(); }; this.els.set(id, v); }
+      v.muted = !sound;
+      if (run) { if (Math.abs(v.currentTime - time) > .3 && !v.seeking) v.currentTime = time; if (v.paused) v.play().catch(() => {}); v.asked = null; }
+      else { if (!v.paused) v.pause(); if (v.asked !== time && !v.seeking && Math.abs(v.currentTime - time) > .02) { v.asked = time; v.currentTime = time; } }
+    }
+  }
+
+  // ---------- Xuất: từng khung hình lấy đúng thời điểm, ảnh ở độ nét đủ cho khung xuất ----------
+  begin(tl, fps, edge) { this.out = { tl, fps, edge, frames: new Map(), clips: new Map() }; }
+  async step(t) {
+    const o = this.out;
+    for (const sh of o.tl.shows) {
+      const on = t >= sh.t0 && t <= sh.t1;
+      for (const it of sh.items) {
+        const id = it.m.id;
+        if (!on) { if (t > sh.t1 && o.frames.has(id)) { o.frames.delete(id); await this.closeClip(id); } continue; }
+        if (t < it.s) continue;
+        if (it.m.type === 'image') { if (!o.frames.has(id)) o.frames.set(id, (await decodeImage(this.files.get(id), o.edge)).c); continue; }
+        if (!o.clips.has(id)) {
+          const input = openVideo(this.files.get(id)), v = await input.getPrimaryVideoTrack(), first = await v.getFirstTimestamp(), k = Math.min(1, o.edge / Math.max(v.displayWidth, v.displayHeight)), times = [];
+          for (let j = Math.floor(it.s * o.fps) - 1; j / o.fps <= sh.t1; j++) if (j / o.fps >= it.s) times.push(Math.max(first, footage(it, j / o.fps)));
+          const sink = new CanvasSink(v, { width: Math.round(v.displayWidth * k), height: Math.round(v.displayHeight * k), fit: 'fill', poolSize: 2 });
+          o.clips.set(id, { input, it: sink.canvasesAtTimestamps(times) });
+        }
+        const r = await o.clips.get(id).it.next();
+        if (r.value) { let c = o.frames.get(id); const s = r.value.canvas; if (!c) { c = document.createElement('canvas'); c.width = s.width; c.height = s.height; o.frames.set(id, c); } c.getContext('2d').drawImage(s, 0, 0); }
+      }
+    }
+  }
+  async closeClip(id) { const c = this.out?.clips.get(id); if (!c) return; this.out.clips.delete(id); await c.it.return?.().catch(() => {}); c.input.dispose(); }
+  async end() { if (!this.out) return; for (const id of [...this.out.clips.keys()]) await this.closeClip(id); this.out = null; }
+
+  // Tiếng gốc của một đoạn video, đặt vào dải tiếng chung
+  async sound(it, ctx, to) {
+    const input = openVideo(this.files.get(it.m.id));
+    try {
+      const a = await input.getPrimaryAudioTrack(); if (!a || !(await a.canDecode())) return;
+      const g = ctx.createGain(), end = it.s + it.len; g.connect(to);
+      g.gain.setValueAtTime(0, it.s); g.gain.linearRampToValueAtTime(1, it.s + .3); g.gain.setValueAtTime(1, Math.max(it.s + .3, end - .3)); g.gain.linearRampToValueAtTime(0, end);
+      for await (const { buffer, timestamp } of new AudioBufferSink(a).buffers(it.m.start, it.m.start + it.len)) {
+        const n = ctx.createBufferSource(), at = it.s + timestamp - it.m.start; n.buffer = buffer; n.connect(g); if (at >= 0) n.start(at); else n.start(0, -at);
+      }
+    } finally { input.dispose(); }
+  }
+}

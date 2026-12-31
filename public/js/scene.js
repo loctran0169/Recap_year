@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { toVec, dot, cross, add, mul, norm, len, clamp, lerp, smooth, polygonsOf } from './geo.js';
 import { MODES } from './timeline.js';
 import { BUILDERS } from './vehicles.js';
+import { drawShow, showAlpha, covers } from './gallery.js';
 
 const FONT = '"Be Vietnam Pro", system-ui, sans-serif';
 export const FRAMES = { '16:9': [1280, 720], '9:16': [720, 1280], '1:1': [960, 960], '4:5': [864, 1080] };
@@ -48,7 +49,7 @@ export class Scene {
   constructor(root) {
     this.root = root;
     this.mapEl = root.querySelector('.map'); this.canvas = root.querySelector('.overlay'); this.ctx = this.canvas.getContext('2d');
-    this.ratio = 1; this.size = FRAMES['16:9']; this.M = null; this.shown = new Map(); this.rings = new Map(); this.trip = null; this.tl = null;
+    this.ratio = 1; this.size = FRAMES['16:9']; this.M = null; this.shown = new Map(); this.rings = new Map(); this.trip = null; this.tl = null; this.media = null;
     this.initVehicles();
   }
 
@@ -159,7 +160,11 @@ export class Scene {
     if (moving) this.vehicle(cur, t);
     this.labels(t);
     this.texts(t);
+    const sh = this.showAt(t); if (sh) drawShow(this, sh, t);
   }
+  showAt(t) { return this.tl.shows.find(s => t >= s.t0 && t <= s.t1); }
+  pinOf(vec) { return (this.visible(mul(vec, 1.00001)) && this.project(vec)) || [this.W / 2, this.H / 2]; }
+  flag(cc) { return flagOf(cc); }
   route({ l, u, old }, shadow) {
     if (u <= 0) return;
     const c = this.ctx, pts = [];
@@ -283,6 +288,7 @@ export class Scene {
     tl.places.forEach((p, i) => {
       let a = 0, name = p.name;
       for (const [on, off, nm] of p.windows) { const v = smooth(on, on + .3, t) * (1 - smooth(off, off + .35, t)); if (v > a) { a = v; name = nm; } }
+      for (const s of tl.shows) if (s.place === i) a *= 1 - showAlpha(s, t);
       list.push({ p, a: tl.legs.length ? Math.max(a * (1 - end), 0) : a, name, i });
     });
     const hide = r => taken.some(q => r[0] < q[2] + 4 && r[2] > q[0] - 4 && r[1] < q[3] + 3 && r[3] > q[1] - 3);
@@ -356,7 +362,8 @@ export class Scene {
     const stop = performance.now() + timeout;
     for (;;) {
       this.render(t);
-      if (this.map.areTilesLoaded()) return true;
+      const sh = this.trip.settings.photoStyle === 'full' && this.showAt(t);
+      if ((sh && covers(sh, t)) || this.map.areTilesLoaded()) return true;
       if (signal?.aborted) throw new DOMException('Đã huỷ', 'AbortError');
       if (performance.now() > stop) return false;
       await new Promise(r => { let done = false; const f = () => { if (!done) { done = true; clearTimeout(id); r(); } }; const id = setTimeout(f, 60); this.map.once('data', f); });

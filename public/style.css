@@ -35,12 +35,23 @@ h1 { font-size: 19px; font-weight: 700; }
 
 #stops { list-style: none; margin: 0; padding: 12px 10px 12px 18px; overflow-y: auto; flex: 1; min-height: 120px; }
 #stops li { position: relative; }
-.stop { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; border-radius: 8px; padding: 1px 0; }
+.stop { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto auto auto; gap: 4px; align-items: center; border-radius: 8px; padding: 1px 0; }
 .stop input { background: none; border-color: transparent; padding: 5px 6px; min-height: 34px; font-weight: 500; width: 100%; text-overflow: ellipsis; }
 .stop input:hover { border-color: var(--line); }
 .stop input:focus { background: var(--raised); }
 .stop button { border: 0; background: none; min-height: 32px; padding: 0 8px; color: var(--soft); }
 .stop button:hover { color: var(--ink); background: var(--raised); }
+.stop .addpic { padding: 0 6px; display: grid; place-items: center; } .addpic svg { width: 18px; height: 18px; display: block; }
+li.files .stop { box-shadow: 0 0 0 2px var(--accent); }
+.pics { position: relative; display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 8px 8px 28px; }
+.pics .thumb { position: relative; width: 46px; height: 46px; min-height: 0; padding: 0; border-radius: 7px; background: var(--raised) center / cover; overflow: hidden; }
+.pics .thumb[aria-expanded=true] { outline: 2px solid var(--accent); outline-offset: 1px; }
+.thumb small { position: absolute; right: 2px; bottom: 2px; padding: 0 4px; border-radius: 4px; background: rgba(8, 12, 20, .78); color: #fff; font-size: 10.5px; line-height: 15px; }
+.pics .pop { left: 28px; top: 54px; width: 270px; padding: 12px; display: grid; gap: 10px; }
+.pics .pop p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.pics .pop label { display: grid; grid-template-columns: 1fr auto; gap: 4px; color: var(--soft); font-size: 12.5px; } .pics .pop label input[type=range] { grid-column: 1 / -1; } .pics .pop output { color: var(--ink); }
+.pics .pop .tick { grid-template-columns: auto 1fr; align-items: center; gap: 8px; color: var(--ink); cursor: pointer; }
+.pics .pop .row { display: flex; gap: 6px; } .pics .pop .row button { width: auto; min-height: 32px; padding: 3px 10px; background: #363c4a; } .pics .pop .row button:last-child { margin-left: auto; } .pics .pop .row button:disabled { opacity: .4; cursor: default; }
 .grip { cursor: grab !important; touch-action: none; }
 li.drag { opacity: .4; }
 li.over::before { content: ""; position: absolute; left: 0; right: 8px; top: -2px; height: 3px; border-radius: 2px; background: var(--accent); }
@@ -71,7 +82,7 @@ main { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0
 .player { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; padding: 12px 18px 16px; }
 #play { width: 44px; height: 44px; border-radius: 50%; padding: 0; font-size: 15px; }
 #clock { font-variant-numeric: tabular-nums; color: var(--soft); min-width: 88px; text-align: right; }
-.scrub { display: grid; gap: 5px; } .marks { position: relative; height: 6px; } .marks i { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+.scrub { display: grid; gap: 5px; } .marks { position: relative; height: 6px; } .marks i { position: absolute; top: 0; bottom: 0; border-radius: 3px; } .marks i.show { background: repeating-linear-gradient(90deg, #eceef3 0 4px, #8a92a3 4px 6px); }
 dialog { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; padding: 22px; width: min(760px, 92vw); }
 dialog::backdrop { background: rgba(5, 7, 11, .72); }
 dialog h2 { font-size: 18px; margin-bottom: 14px; } dialog p { color: var(--soft); margin-top: 10px; overflow-wrap: anywhere; }

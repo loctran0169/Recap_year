@@ -28,7 +28,7 @@
         <button id="saveFile">Lưu hành trình ra file</button>
         <button id="openFile">Mở file hành trình</button>
         <button id="clearAll">Xoá hết điểm</button>
-        <input type="file" id="fileIn" accept=".json,application/json" hidden>
+        <input type="file" id="fileIn" accept=".json,.recap,application/json" hidden>
       </div>
     </div>
   </header>
@@ -38,6 +38,7 @@
     <div class="results" id="results" hidden></div>
   </div>
   <ol id="stops"></ol>
+  <input type="file" id="mediaIn" accept="image/*,video/*,.mov,.mkv" multiple hidden>
   <details class="settings" open>
     <summary>Tuỳ chỉnh video</summary>
     <div class="grid">
@@ -46,6 +47,8 @@
       <label>Bản đồ<select id="map"><option value="satellite">Vệ tinh</option><option value="dark">Tối</option><option value="light">Sáng</option></select></label>
       <label>Chữ trong video<select id="lang"><option value="vi">Tiếng Việt</option><option value="en">Tiếng Anh</option></select></label>
       <label>Nhạc nền<button id="music" type="button" class="field">Chọn file nhạc</button><input type="file" id="musicIn" accept="audio/*" hidden></label>
+      <label>Kiểu hiện ảnh<select id="photoStyle"><option value="cards">Ảnh in xếp chồng</option><option value="full">Toàn màn hình</option></select></label>
+      <label>Mỗi ảnh hiện (giây)<input id="photoTime" type="text" inputmode="decimal" autocomplete="off" title="Từ 0,2 đến 30 giây. Mũi tên lên/xuống để tăng giảm 0,1"></label>
       <label class="range">Tốc độ <output id="speedOut"></output><input id="speed" type="range" min="0.5" max="2" step="0.1"></label>
       <label class="range">Cỡ phương tiện <output id="vsizeOut"></output><input id="vsize" type="range" min="0.6" max="1.8" step="0.1"></label>
     </div>

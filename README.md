@@ -20,8 +20,10 @@ Bản công khai: https://recap-year.netlify.app `[đã chạy]` 2026-12-31 (m�
 
 - Thêm điểm bằng ô tìm kiếm (nhấn Enter để tìm theo tên tiếng Việt như "Thượng Hải"), dán toạ độ `10.35, 107.08`, hoặc bấm thẳng lên bản đồ.
 - 8 phương tiện: máy bay, xe máy, ô tô, xe khách, tàu hoả, tàu thuyền, xe đạp, đi bộ. Xe cộ đi theo đường bộ thật và tính km theo đường đó; tàu hoả và tàu thuyền vẽ đường thẳng vì không có nguồn đường ray, đường biển.
+- Ảnh, video cho từng điểm: bấm nút ảnh cạnh tên điểm hoặc kéo file thả vào đó. Tới nơi thì ảnh bung ra từ chấm trên bản đồ, chiếu xong thu về rồi đi tiếp. Hai kiểu: ảnh in xếp chồng, toàn màn hình (tự đổi 4 kiểu chuyển). Bấm ảnh nhỏ để đổi thứ tự, bỏ, chọn đoạn video, bật tiếng gốc (nhạc nền tự nhỏ lại). `[đã chạy]` 2026-12-31 trên Chrome.
+- Chrome không mở được ảnh HEIC, phải xuất sang JPEG trước.
 - Khung 16:9, 9:16, 4:5, 1:1; bản đồ vệ tinh, tối, sáng; chữ Việt hoặc Anh; nhạc nền; 1080p, 2K, 4K; 30 hoặc 60 khung/giây.
-- Hành trình tự lưu trong trình duyệt. Muốn mang sang máy khác: Khác → Lưu hành trình ra file. File nhạc không được lưu, mở lại trang thì chọn lại.
+- Hành trình tự lưu trong trình duyệt. Muốn mang sang máy khác: Khác → Lưu hành trình ra file (có ảnh thì ra file `.recap` chứa luôn ảnh, video). Ảnh, video cất trong trình duyệt (IndexedDB), không gửi lên đâu. File nhạc không được lưu, mở lại trang thì chọn lại.
 - Chạy trên máy: video xuất ra nằm ở `videos/` (không đưa vào git). Bản trên mạng: bấm Tải về.
 - `hanh-trinh/recap-2026.json`: hành trình 2026, mở bằng Khác → Mở file hành trình.
 
@@ -44,5 +46,6 @@ Không cần khoá API nào. Đây là dịch vụ công cộng miễn phí, h�
 - `public/js/timeline.js`: đổi hành trình thành kịch bản theo thời gian (lúc đi, lúc tới, camera).
 - `public/js/scene.js`: vẽ một khung hình tại thời điểm `t`. Mọi thứ chỉ phụ thuộc `t` nên xem thử và xuất ra giống nhau.
 - `public/js/vehicles.js`: mô hình 3D dựng bằng code; xem cả 8 mẫu ở `/models.html`.
-- `public/js/exporter.js`: vẽ từng khung, chờ bản đồ tải đủ, nén H.264 và nhạc thành MP4.
+- `public/js/media.js`: cất và giải mã ảnh, video; `public/js/gallery.js`: vẽ đoạn chiếu ảnh và hiệu ứng chuyển.
+- `public/js/exporter.js`: vẽ từng khung, chờ bản đồ tải đủ, nén H.264, trộn nhạc với tiếng video, đóng thành MP4.
 - `public/js/places.js`, `app.js`: tìm địa điểm, đường bộ, giao diện.
