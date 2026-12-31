@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><title>Xem thử mô hình</title><body style="margin:0;background:#3d6b4a">
+<script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three'; import { BUILDERS } from './js/vehicles.js';
+const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); r.setSize(1280, 640); document.body.append(r.domElement); r.autoClear = false;
+Object.values(BUILDERS).forEach((b, i) => { const s = new THREE.Scene(), g = b(); const box = new THREE.Box3().setFromObject(g), c = box.getCenter(new THREE.Vector3()); g.position.sub(c); const h = new THREE.Group(); h.add(g); h.rotation.y = .6; s.add(h, new THREE.HemisphereLight('#fff', '#8fa0b5', 2)); const d = new THREE.DirectionalLight('#fff', 2); d.position.set(-1, 2, 1.4); s.add(d);
+ const cam = new THREE.OrthographicCamera(-.65, .65, .65, -.65, -5, 5); cam.position.set(0, 1, 1.2); cam.lookAt(0, 0, 0); r.setViewport((i % 4) * 320, i < 4 ? 320 : 0, 320, 320); r.render(s, cam); });
+document.title = 'xong';
+</script>

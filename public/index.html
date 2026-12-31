@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Recap hành trình</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌏</text></svg>">
+<link rel="stylesheet" href="/vendor/maplibre-gl/dist/maplibre-gl.css">
+<link rel="stylesheet" href="/vendor/@fontsource/be-vietnam-pro/400.css">
+<link rel="stylesheet" href="/vendor/@fontsource/be-vietnam-pro/500.css">
+<link rel="stylesheet" href="/vendor/@fontsource/be-vietnam-pro/600.css">
+<link rel="stylesheet" href="/vendor/@fontsource/be-vietnam-pro/700.css">
+<link rel="stylesheet" href="/vendor/@fontsource/be-vietnam-pro/800.css">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{
+  "maplibre-gl":"/vendor/maplibre-gl/dist/maplibre-gl.mjs",
+  "three":"/vendor/three/build/three.module.js",
+  "three/addons/":"/vendor/three/examples/jsm/",
+  "mediabunny":"/vendor/mediabunny/dist/bundles/mediabunny.min.mjs"
+}}</script>
+</head>
+<body>
+<aside class="side">
+  <header>
+    <h1>Hành trình</h1>
+    <div class="menu"><button class="ghost" id="more" aria-haspopup="true" aria-expanded="false">Khác</button>
+      <div class="pop" id="moreMenu" hidden>
+        <button id="saveFile">Lưu hành trình ra file</button>
+        <button id="openFile">Mở file hành trình</button>
+        <button id="clearAll">Xoá hết điểm</button>
+        <input type="file" id="fileIn" accept=".json,application/json" hidden>
+      </div>
+    </div>
+  </header>
+  <div class="find">
+    <input id="q" type="search" placeholder="Thêm điểm: Đà Lạt, Bali, Thượng Hải…" autocomplete="off" aria-label="Tìm địa điểm để thêm">
+    <button id="pick" aria-pressed="false" title="Bấm thẳng lên bản đồ để thêm điểm">Chọn trên bản đồ</button>
+    <div class="results" id="results" hidden></div>
+  </div>
+  <ol id="stops"></ol>
+  <details class="settings" open>
+    <summary>Tuỳ chỉnh video</summary>
+    <div class="grid">
+      <label class="wide">Tiêu đề mở đầu<input id="title" maxlength="60" placeholder="Để trống nếu không cần"></label>
+      <label>Khung hình<select id="aspect"><option value="16:9">Ngang 16:9</option><option value="9:16">Dọc 9:16</option><option value="4:5">Dọc 4:5</option><option value="1:1">Vuông 1:1</option></select></label>
+      <label>Bản đồ<select id="map"><option value="satellite">Vệ tinh</option><option value="dark">Tối</option><option value="light">Sáng</option></select></label>
+      <label>Chữ trong video<select id="lang"><option value="vi">Tiếng Việt</option><option value="en">Tiếng Anh</option></select></label>
+      <label>Nhạc nền<button id="music" type="button" class="field">Chọn file nhạc</button><input type="file" id="musicIn" accept="audio/*" hidden></label>
+      <label class="range">Tốc độ <output id="speedOut"></output><input id="speed" type="range" min="0.5" max="2" step="0.1"></label>
+      <label class="range">Cỡ phương tiện <output id="vsizeOut"></output><input id="vsize" type="range" min="0.6" max="1.8" step="0.1"></label>
+    </div>
+  </details>
+</aside>
+<main>
+  <div class="bar">
+    <p id="note" role="status"></p>
+    <label>Chất lượng<select id="quality"><option value="1080">1080p</option><option value="1440">2K</option><option value="2160">4K</option></select></label>
+    <label>Khung/giây<select id="fps"><option>30</option><option>60</option></select></label>
+    <button class="primary" id="export">Xuất video</button>
+  </div>
+  <div class="stagebox" id="stagebox">
+    <div class="stage" id="stage"><div class="map"></div><canvas class="overlay"></canvas></div>
+    <p class="empty" id="empty" hidden>Thêm điểm đầu tiên ở ô tìm kiếm bên trái để bắt đầu.</p>
+  </div>
+  <div class="player">
+    <button id="play" aria-label="Phát">▶</button>
+    <div class="scrub"><div class="marks" id="marks"></div><input id="seek" type="range" min="0" max="1" step="0.001" value="0" aria-label="Vị trí trong video"></div>
+    <span id="clock">0:00 / 0:00</span>
+  </div>
+</main>
+<dialog id="dlg">
+  <div id="working">
+    <h2>Đang xuất video</h2>
+    <progress id="prog" max="1" value="0"></progress>
+    <p id="progText"></p>
+    <div class="acts"><button id="cancel">Huỷ</button></div>
+  </div>
+  <div id="done" hidden>
+    <h2>Video đã xong</h2>
+    <video id="vid" controls playsinline></video>
+    <p id="doneText"></p>
+    <div class="acts"><button id="reveal">Mở trong Finder</button><a id="dl" class="btn" download>Tải về</a><button class="primary" id="close">Đóng</button></div>
+  </div>
+  <div id="failed" hidden>
+    <h2>Chưa xuất được</h2>
+    <p id="failText"></p>
+    <div class="acts"><button class="primary" id="closeFail">Đóng</button></div>
+  </div>
+</dialog>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
