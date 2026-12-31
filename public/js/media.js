@@ -29,7 +29,7 @@ export class Media {
         const v = await input.getPrimaryVideoTrack().catch(() => null);
         if (!v || !(await v.canDecode())) throw new Error(`Trình duyệt không đọc được video ${file.name}. Thử file MP4 (H.264).`);
         const dur = await v.computeDuration();
-        m = { id, type: 'video', name: file.name, dur, start: 0, len: Math.min(5, dur), sound: false, hasSound: !!(await input.getPrimaryAudioTrack().catch(() => null)) };
+        m = { id, type: 'video', name: file.name, dur, start: 0, len: Math.min(5, dur), rate: 1, sound: false, hasSound: !!(await input.getPrimaryAudioTrack().catch(() => null)) };
       } finally { input.dispose(); }
     } else m = { id, type: 'image', name: file.name };
     this.files.set(id, file);
@@ -75,11 +75,11 @@ export class Media {
   // ---------- Xem thử: các thẻ <video> chạy bám theo đồng hồ của phim ----------
   sync(want, redraw) {
     for (const [id, v] of this.els) if (!want.has(id)) v.pause();
-    for (const [id, { time, run, sound }] of want) {
+    for (const [id, { time, run, sound, rate }] of want) {
       let v = this.els.get(id);
       if (!v) { if (!this.files.has(id)) continue; v = document.createElement('video'); v.playsInline = true; v.preload = 'auto'; v.src = URL.createObjectURL(this.files.get(id)); v.onseeked = v.onloadeddata = () => { if (v.paused) redraw(); }; this.els.set(id, v); }
-      v.muted = !sound;
-      if (run) { if (Math.abs(v.currentTime - time) > .3 && !v.seeking) v.currentTime = time; if (v.paused) v.play().catch(() => {}); v.asked = null; }
+      v.muted = !sound; v.preservesPitch = false; if (v.playbackRate !== rate) v.playbackRate = rate; // tiếng nhanh/chậm giống bản xuất
+      if (run) { if (Math.abs(v.currentTime - time) > .3 * Math.max(1, rate) && !v.seeking) v.currentTime = time; if (v.paused) v.play().catch(() => {}); v.asked = null; }
       else { if (!v.paused) v.pause(); if (v.asked !== time && !v.seeking && Math.abs(v.currentTime - time) > .02) { v.asked = time; v.currentTime = time; } }
     }
   }
@@ -114,11 +114,16 @@ export class Media {
     const input = openVideo(this.files.get(it.m.id));
     try {
       const a = await input.getPrimaryAudioTrack(); if (!a || !(await a.canDecode())) return;
-      const g = ctx.createGain(), end = it.s + it.len; g.connect(to);
-      g.gain.setValueAtTime(0, it.s); g.gain.linearRampToValueAtTime(1, it.s + .3); g.gain.setValueAtTime(1, Math.max(it.s + .3, end - .3)); g.gain.linearRampToValueAtTime(0, end);
-      for await (const { buffer, timestamp } of new AudioBufferSink(a).buffers(it.m.start, it.m.start + it.len)) {
-        const n = ctx.createBufferSource(), at = it.s + timestamp - it.m.start; n.buffer = buffer; n.connect(g); if (at >= 0) n.start(at); else n.start(0, -at);
+      const g = ctx.createGain(), end = it.s + it.len, soft = Math.min(.3, it.len / 3); g.connect(to);
+      g.gain.setValueAtTime(0, it.s); g.gain.linearRampToValueAtTime(1, it.s + soft); g.gain.setValueAtTime(1, end - soft); g.gain.linearRampToValueAtTime(0, end);
+      // Ghép các mẩu tiếng thành một dải liền rồi mới đổi tốc độ, để không lách tách ở chỗ nối
+      const { start, len, rate = 1 } = it.m; let all = null;
+      for await (const { buffer, timestamp } of new AudioBufferSink(a).buffers(start, start + len)) {
+        const sr = buffer.sampleRate; all ||= ctx.createBuffer(buffer.numberOfChannels, Math.ceil(len * sr), sr);
+        const at = Math.round((timestamp - start) * sr), from = Math.max(0, -at), to = Math.min(buffer.length, all.length - at);
+        if (to > from) for (let ch = 0; ch < all.numberOfChannels; ch++) all.copyToChannel(buffer.getChannelData(Math.min(ch, buffer.numberOfChannels - 1)).subarray(from, to), ch, Math.max(0, at));
       }
+      if (all) { const n = ctx.createBufferSource(); n.buffer = all; n.playbackRate.value = rate; n.connect(g); n.start(it.s); }
     } finally { input.dispose(); }
   }
 }

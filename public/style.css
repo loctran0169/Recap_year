@@ -50,6 +50,9 @@ li.files .stop { box-shadow: 0 0 0 2px var(--accent); }
 .pics .pop { left: 28px; top: 54px; width: 270px; padding: 12px; display: grid; gap: 10px; }
 .pics .pop p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .pics .pop label { display: grid; grid-template-columns: 1fr auto; gap: 4px; color: var(--soft); font-size: 12.5px; } .pics .pop label input[type=range] { grid-column: 1 / -1; } .pics .pop output { color: var(--ink); }
+.pics .pop .speed { display: grid; grid-template-columns: 74px 1fr; gap: 4px 8px; align-items: end; } .pics .pop .speed label { display: contents; } .pics .pop .speed span { grid-column: 1 / -1; } .pics .pop .speed input { grid-row: 2; min-width: 0; width: 100%; min-height: 32px; padding: 3px 9px; font-size: 14px; color: var(--ink); background: var(--panel); }
+.pics .pop .chips { grid-column: 2; grid-row: 2; display: flex; gap: 4px; } .pics .pop .chips button { flex: 1; width: auto; min-height: 32px; padding: 3px 0; text-align: center; font-size: 12.5px; background: #363c4a; } .pics .pop .chips button[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); }
+.pics .pop > small { color: var(--soft); font-size: 12.5px; }
 .pics .pop .tick { grid-template-columns: auto 1fr; align-items: center; gap: 8px; color: var(--ink); cursor: pointer; }
 .pics .pop .row { display: flex; gap: 6px; } .pics .pop .row button { width: auto; min-height: 32px; padding: 3px 10px; background: #363c4a; } .pics .pop .row button:last-child { margin-left: auto; } .pics .pop .row button:disabled { opacity: .4; cursor: default; }
 .grip { cursor: grab !important; touch-action: none; }

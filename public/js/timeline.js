@@ -15,7 +15,7 @@ export const COLORS = ['#4aa8ff', '#ff8a3c', '#a86bff', '#ff6f91', '#35d3c3', '#
 const INTRO = 2.4, HOLD = 3, FPS = 60;
 export const CUT = .65; // độ dài một lần chuyển ảnh, giây
 // Đang ở giây thứ mấy của file video tại thời điểm t của phim (hết đoạn thì đứng ở hình cuối)
-export const footage = (it, t) => Math.min(it.m.start + clamp(t - it.s, 0, it.len + CUT), Math.max(it.m.start, it.m.dur - .05));
+export const footage = (it, t) => Math.min(it.m.start + clamp(t - it.s, 0, it.len + CUT) * (it.m.rate || 1), Math.max(it.m.start, it.m.dur - .05));
 
 const ease = u => { const s = u * u * (3 - 2 * u); return lerp(s, .5 - Math.cos(Math.PI * u) / 2, .5); };
 
@@ -54,7 +54,7 @@ export function buildTimeline(trip, countryOf = () => null) {
   const show = i => {
     const list = stops[i].media || []; if (!list.length) return;
     const t0 = t + .15; let s = t0;
-    const items = list.map(m => { const len = m.type === 'video' ? m.len : trip.settings.photoTime, it = { m, s, len, cut: Math.min(CUT, len * .7) }; s += len; // ảnh hiện ngắn thì hiệu ứng vào cũng phải ngắn theo
+    const items = list.map(m => { const len = m.type === 'video' ? m.len / (m.rate || 1) : trip.settings.photoTime, it = { m, s, len, cut: Math.min(CUT, len * .7) }; s += len; // ảnh hiện ngắn thì hiệu ứng vào cũng phải ngắn theo
       return it; });
     shows.push({ i, t0, t1: s + CUT, items, name: stops[i].name, cc: stops[i].cc, place: placeOf[i], vec: places[placeOf[i]].vec });
     t = s + CUT + .1;

@@ -15,7 +15,7 @@ const sample = () => [['TP. Hồ Chí Minh', 'VN', 106.7009, 10.7769, 'plane'], 
 // Bản chạy trên máy có server.js nên lưu được vào thư mục videos; bản trên mạng thì chỉ tải về
 const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 
-const PHOTO = [.2, 30]; // thời gian hiện một ảnh, giây: ít nhất, nhiều nhất
+const PHOTO = [.2, 30], RATE = [.1, 10]; // thời gian hiện một ảnh (giây) và tốc độ video (lần): ít nhất, nhiều nhất
 function clean(raw) {
   const ok = v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) && Math.abs(v[1]) <= 90;
   if (!raw || !Array.isArray(raw.stops)) throw new Error('File này không phải hành trình đã lưu từ trang này.');
@@ -26,7 +26,7 @@ function clean(raw) {
   settings.photoTime = clamp(+settings.photoTime || DEFAULTS.photoTime, ...PHOTO);
   const media = list => (Array.isArray(list) ? list : []).filter(m => /^[a-z0-9]+$/.test(m?.id)).map(m => {
     if (m.type !== 'video') return { id: m.id, type: 'image', name: String(m.name || '') };
-    const dur = Math.max(.1, +m.dur || .1), start = clamp(+m.start || 0, 0, Math.max(0, dur - .5)); return { id: m.id, type: 'video', name: String(m.name || ''), dur, start, len: clamp(+m.len || 1, Math.min(1, dur - start), dur - start), sound: !!m.sound, hasSound: !!m.hasSound };
+    const dur = Math.max(.1, +m.dur || .1), start = clamp(+m.start || 0, 0, Math.max(0, dur - .5)); return { id: m.id, type: 'video', name: String(m.name || ''), dur, start, len: clamp(+m.len || 1, Math.min(1, dur - start), dur - start), rate: clamp(+m.rate || 1, ...RATE), sound: !!m.sound, hasSound: !!m.hasSound };
   });
   return { settings, stops: raw.stops.filter(s => ok(s.lnglat)).map(s => ({ id: s.id || uid(), name: String(s.name || 'Điểm'), cc: /^[A-Z]{2}$/.test(s.cc) ? s.cc : null, lnglat: s.lnglat, mode: MODES[s.mode] ? s.mode : 'plane', straight: !!s.straight, road: Array.isArray(s.road?.coords) ? s.road : undefined, media: media(s.media) })) };
 }
@@ -55,7 +55,7 @@ function syncClips() {
   const want = new Map(); let loud = false;
   if (tl && !picking && !busy) for (const sh of tl.shows) if (now > sh.t0 - 1.5 && now <= sh.t1) for (const it of sh.items) if (it.m.type === 'video' && now > it.s - 1.5) {
     const run = playing && now >= it.s && now < it.s + it.len, sound = it.m.sound && run; loud ||= sound;
-    want.set(it.m.id, { time: footage(it, now), run, sound });
+    want.set(it.m.id, { time: footage(it, now), run, sound, rate: it.m.rate || 1 });
   }
   media.sync(want, () => { if (!playing && !busy) draw(); });
   if (player) player.volume = loud ? DUCK : 1;
@@ -111,10 +111,20 @@ async function addMedia(s, list) {
 const itemOf = m => { for (const sh of tl?.shows || []) for (const it of sh.items) if (it.m === m) return it; };
 function showPic(s, m, late) { const it = itemOf(m); if (!it) return; stopPicking(); now = late ? it.s + it.len - .1 : it.s + Math.min(1, it.len * .6); draw(); syncPlayer(); }
 const num = x => x.toLocaleString('vi-VN', { maximumFractionDigits: 2, useGrouping: false }), secs = x => num(+x.toFixed(1)) + ' giây';
+// Ô nhập số: gõ được cả 0,5 lẫn 0.5; đang gõ dở thì chưa đổi, rời ô mới sửa lại cho đúng khoảng
+function numBox(inp, [min, max], unit, get, set) {
+  const read = () => { const v = inp.value.trim().replace(',', '.'); return /^\d*\.?\d+$|^\d+\.$/.test(v) ? +v : NaN; }, put = v => { if (v !== get()) set(v); };
+  inp.value = num(get());
+  inp.oninput = () => { const v = read(); if (v >= min && v <= max) put(v); };
+  inp.onchange = () => { const v = read(); if (v < min || v > max) note(`Nhập từ ${num(min)} đến ${max} ${unit}.`); if (!Number.isNaN(v)) put(clamp(v, min, max)); inp.value = num(get()); };
+  inp.onkeydown = e => { const d = { ArrowUp: .1, ArrowDown: -.1 }[e.key]; if (d) { e.preventDefault(); put(+clamp(get() + d, min, max).toFixed(2)); inp.value = num(get()); } if (e.key === 'Enter') inp.blur(); };
+  return inp;
+}
+const shown = m => mmss(Math.max(1, Math.round(m.len / m.rate))); // độ dài khi hiện trong phim
 function picRow(s) {
   const row = el('div', { className: 'pics' });
   s.media.forEach((m, i) => {
-    const b = el('button', { className: 'thumb', title: m.name, ariaLabel: `Chỉnh ${m.name}` }, m.type === 'video' ? el('small', { textContent: mmss(Math.round(m.len)) }) : null);
+    const b = el('button', { className: 'thumb', title: m.name, ariaLabel: `Chỉnh ${m.name}` }, m.type === 'video' ? el('small', { textContent: shown(m) }) : null);
     b.dataset.id = m.id; b.setAttribute('aria-expanded', 'false'); if (media.thumbs.has(m.id)) b.style.backgroundImage = `url(${media.thumbs.get(m.id)})`;
     b.onclick = () => { const was = b.getAttribute('aria-expanded') === 'true'; closePops(); if (was) return; setPlaying(false); showPic(s, m); b.setAttribute('aria-expanded', 'true'); openPop = picPop(s, m, i, b); row.append(openPop); openPop.scrollIntoView({ block: 'nearest' }); };
     row.append(b);
@@ -126,10 +136,14 @@ function picPop(s, m, i, b) {
   const swap = d => { s.media.splice(i, 1); s.media.splice(i + d, 0, m); reopen(); };
   const pop = el('div', { className: 'pop' }, el('p', { textContent: m.name, title: m.name }));
   if (m.type === 'video') {
-    const slide = (label, min, max, get, set, late) => { const out = el('output', { value: secs(get()) }), inp = el('input', { type: 'range', min, max, step: .1 }); inp.value = get(); inp.oninput = () => { set(+inp.value); out.value = secs(get()); sync(); rebuild({ list: false }); showPic(s, m, late); b.querySelector('small').textContent = mmss(Math.round(m.len)); }; const l = el('label', {}, label, out, inp); l.refresh = () => { inp.max = max; inp.value = get(); out.value = secs(get()); }; return l; };
-    const min = Math.min(1, m.dur), len = slide('Dài ', min, Math.min(20, m.dur), () => m.len, v => { m.len = v; m.start = Math.min(m.start, m.dur - v); }, true), from = slide('Bắt đầu từ ', 0, Math.max(0, m.dur - min), () => m.start, v => { m.start = v; m.len = Math.min(m.len, m.dur - v); });
-    const sync = () => { len.refresh(); from.refresh(); };
-    pop.append(from, len);
+    const slide = (label, min, max, get, set, late) => { const out = el('output', { value: secs(get()) }), inp = el('input', { type: 'range', min, max, step: .1 }); inp.value = get(); inp.oninput = () => { set(+inp.value); out.value = secs(get()); sync(); rebuild({ list: false }); showPic(s, m, late); b.querySelector('small').textContent = shown(m); }; const l = el('label', {}, label, out, inp); l.refresh = () => { inp.max = typeof max === 'function' ? max() : max; inp.value = get(); out.value = secs(get()); }; return l; };
+    const min = Math.min(1, m.dur), longest = () => Math.min(m.dur, 20 * Math.max(1, m.rate)), len = slide('Lấy đoạn dài ', min, longest, () => m.len, v => { m.len = v; m.start = Math.min(m.start, m.dur - v); }, true), from = slide('Bắt đầu từ ', 0, Math.max(0, m.dur - min), () => m.start, v => { m.start = v; m.len = Math.min(m.len, m.dur - v); });
+    const box = el('input', { type: 'text', inputMode: 'decimal', autocomplete: 'off', title: 'Từ 0,1 đến 10 lần. Mũi tên lên/xuống để tăng giảm 0,1' }), chips = el('div', { className: 'chips' }), total = el('small');
+    const setRate = v => { m.rate = v; m.len = Math.min(m.len, longest()); sync(); rebuild({ list: false }); showPic(s, m); b.querySelector('small').textContent = shown(m); };
+    numBox(box, RATE, 'lần', () => m.rate, setRate);
+    for (const v of [.5, 1, 1.5, 2, 4]) { const c = el('button', { textContent: num(v) + '×', onclick: () => { setRate(v); box.value = num(v); } }); c.value = v; chips.append(c); }
+    const sync = () => { len.refresh(); from.refresh(); for (const c of chips.children) c.setAttribute('aria-pressed', String(+c.value === m.rate)); total.textContent = `Hiện trong phim ${secs(m.len / m.rate)}`; };
+    sync(); pop.append(from, len, el('div', { className: 'speed' }, el('label', {}, el('span', { textContent: 'Tốc độ (lần)' }), box), chips), total);
     if (m.hasSound) { const c = el('input', { type: 'checkbox', checked: m.sound, onchange: () => { m.sound = c.checked; save(); draw(); } }); pop.append(el('label', { className: 'tick' }, c, 'Bật tiếng gốc của video')); }
   }
   pop.append(el('div', { className: 'row' }, el('button', { textContent: '← Trước', disabled: !i, onclick: () => swap(-1) }), el('button', { textContent: 'Sau →', disabled: i === s.media.length - 1, onclick: () => swap(1) }), el('button', { textContent: 'Bỏ', onclick: () => { s.media.splice(i, 1); closePops(); rebuild(); } })));
@@ -174,6 +188,9 @@ function fixRoads() {
       const at = trip.stops.indexOf(s), p = trip.stops[at - 1];
       if (!p || roadKey(s, p) !== key || s.straight) return;
       delete s.loading; if (r) s.road = r; else note(`Không tìm được đường bộ ${p.name} → ${s.name}, tạm vẽ đường thẳng.`);
+      // Đang mở bảng chỉnh ảnh thì chỉ thay dòng của chặng này, không vẽ lại cả danh sách làm bảng đóng mất
+      const leg = $('stops').querySelector(`[data-id="${s.id}"] > .leg`);
+      if (!busy && openPop && leg && !leg.contains(openPop)) { rebuild({ list: false }); leg.replaceWith(legRow(s, at)); return; }
       if (!busy) rebuild({ list: !$('stops').contains(document.activeElement) || document.activeElement.tagName !== 'INPUT' });
     });
   });
@@ -239,12 +256,7 @@ $('aspect').onchange = e => { trip.settings.aspect = e.target.value; fitStage();
 $('map').onchange = async e => { const v = e.target.value; note('Đang đổi bản đồ…'); try { await scene.setTheme(v); trip.settings.map = v; note(); } catch { e.target.value = trip.settings.map; note('Không tải được bản đồ này. Kiểm tra mạng rồi thử lại.'); } save(); draw(); };
 $('speed').oninput = e => { const part = tl ? now / tl.duration : 0; trip.settings.speed = +e.target.value; $('speedOut').value = speedName(trip.settings.speed); rebuild({ list: false }); if (tl) { now = part * tl.duration; draw(); } };
 $('photoStyle').onchange = e => { trip.settings.photoStyle = e.target.value; save(); draw(); };
-// Gõ được cả 0,5 lẫn 0.5; đang gõ dở thì chưa đổi, rời ô mới sửa lại cho đúng khoảng
-const readPhoto = () => { const v = $('photoTime').value.trim().replace(',', '.'); return /^\d*\.?\d+$|^\d+\.$/.test(v) ? +v : NaN; };
-const setPhoto = v => { if (v === trip.settings.photoTime) return; trip.settings.photoTime = v; rebuild({ list: false }); };
-$('photoTime').oninput = () => { const v = readPhoto(); if (v >= PHOTO[0] && v <= PHOTO[1]) setPhoto(v); };
-$('photoTime').onchange = () => { const v = readPhoto(); if (v < PHOTO[0] || v > PHOTO[1]) note(`Mỗi ảnh hiện từ ${num(PHOTO[0])} đến ${PHOTO[1]} giây.`); if (!Number.isNaN(v)) setPhoto(clamp(v, ...PHOTO)); $('photoTime').value = num(trip.settings.photoTime); };
-$('photoTime').onkeydown = e => { const d = { ArrowUp: .1, ArrowDown: -.1 }[e.key]; if (d) { e.preventDefault(); setPhoto(+clamp(trip.settings.photoTime + d, ...PHOTO).toFixed(2)); $('photoTime').value = num(trip.settings.photoTime); } if (e.key === 'Enter') e.target.blur(); };
+numBox($('photoTime'), PHOTO, 'giây', () => trip.settings.photoTime, v => { trip.settings.photoTime = v; rebuild({ list: false }); });
 $('vsize').oninput = e => { trip.settings.vehicleSize = +e.target.value; $('vsizeOut').value = Math.round(e.target.value * 100) + '%'; save(); draw(); };
 $('music').onclick = () => { if (track) { track = null; player.pause(); player = null; $('music').textContent = 'Chọn file nhạc'; } else $('musicIn').click(); };
 $('musicIn').onchange = async e => {
