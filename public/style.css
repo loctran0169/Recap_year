@@ -46,6 +46,7 @@ li.files .stop { box-shadow: 0 0 0 2px var(--accent); }
 .pics { position: relative; display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 8px 8px 28px; }
 .pics .thumb { position: relative; width: 46px; height: 46px; min-height: 0; padding: 0; border-radius: 7px; background: var(--raised) center / cover; overflow: hidden; }
 .pics .thumb[aria-expanded=true] { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pics .thumb.lost { border: 1.5px dashed #e58a5b; } .thumb.lost::before { content: "!"; color: #e58a5b; font-weight: 700; }
 .thumb small { position: absolute; right: 2px; bottom: 2px; padding: 0 4px; border-radius: 4px; background: rgba(8, 12, 20, .78); color: #fff; font-size: 10.5px; line-height: 15px; }
 .pics .pop { left: 28px; top: 54px; width: 270px; padding: 12px; display: grid; gap: 10px; }
 .pics .pop p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }

@@ -30,7 +30,8 @@ function clean(raw) {
   });
   return { settings, stops: raw.stops.filter(s => ok(s.lnglat)).map(s => ({ id: s.id || uid(), name: String(s.name || 'Điểm'), cc: /^[A-Z]{2}$/.test(s.cc) ? s.cc : null, lnglat: s.lnglat, mode: MODES[s.mode] ? s.mode : 'plane', straight: !!s.straight, road: Array.isArray(s.road?.coords) ? s.road : undefined, media: media(s.media) })) };
 }
-let trip, restored = false; try { trip = clean(JSON.parse(localStorage.getItem(KEY))); restored = true; } catch { trip = { settings: { ...DEFAULTS }, stops: sample() }; }
+let trip; try { trip = clean(JSON.parse(localStorage.getItem(KEY))); } catch { const raw = localStorage.getItem(KEY); if (raw) localStorage.setItem(KEY + '-hong', raw); // không ghi đè lên hành trình đọc lỗi
+  trip = { settings: { ...DEFAULTS }, stops: sample() }; }
 
 const scene = new Scene($('stage')), media = scene.media = new Media();
 let tl = null, now = 0, playing = false, picking = false, busy = false, last = 0, track = null, player = null;
@@ -125,6 +126,7 @@ function picRow(s) {
   const row = el('div', { className: 'pics' });
   s.media.forEach((m, i) => {
     const b = el('button', { className: 'thumb', title: m.name, ariaLabel: `Chỉnh ${m.name}` }, m.type === 'video' ? el('small', { textContent: shown(m) }) : null);
+    if (m.lost) { b.classList.add('lost'); b.title = m.name + ' (chưa đọc được)'; }
     b.dataset.id = m.id; b.setAttribute('aria-expanded', 'false'); if (media.thumbs.has(m.id)) b.style.backgroundImage = `url(${media.thumbs.get(m.id)})`;
     b.onclick = () => { const was = b.getAttribute('aria-expanded') === 'true'; closePops(); if (was) return; setPlaying(false); showPic(s, m); b.setAttribute('aria-expanded', 'true'); openPop = picPop(s, m, i, b); row.append(openPop); openPop.scrollIntoView({ block: 'nearest' }); };
     row.append(b);
@@ -146,14 +148,15 @@ function picPop(s, m, i, b) {
     sync(); pop.append(from, len, el('div', { className: 'speed' }, el('label', {}, el('span', { textContent: 'Tốc độ (lần)' }), box), chips), total);
     if (m.hasSound) { const c = el('input', { type: 'checkbox', checked: m.sound, onchange: () => { m.sound = c.checked; save(); draw(); } }); pop.append(el('label', { className: 'tick' }, c, 'Bật tiếng gốc của video')); }
   }
-  pop.append(el('div', { className: 'row' }, el('button', { textContent: '← Trước', disabled: !i, onclick: () => swap(-1) }), el('button', { textContent: 'Sau →', disabled: i === s.media.length - 1, onclick: () => swap(1) }), el('button', { textContent: 'Bỏ', onclick: () => { s.media.splice(i, 1); closePops(); rebuild(); } })));
+  pop.append(el('div', { className: 'row' }, el('button', { textContent: '← Trước', disabled: !i, onclick: () => swap(-1) }), el('button', { textContent: 'Sau →', disabled: i === s.media.length - 1, onclick: () => swap(1) }), el('button', { textContent: 'Bỏ', onclick: () => { s.media.splice(i, 1); closePops(); rebuild(); if (!trip.stops.some(x => x.media?.some(y => y.id === m.id))) media.forget(m.id); } })));
   return pop;
 }
 // Nạp ảnh đã cất từ lần trước; ảnh nào mất file thì bỏ ra
 async function loadMedia() {
   const all = trip.stops.flatMap(s => s.media || []), gone = new Set(); let next = 0;
   await Promise.all([1, 2, 3].map(async () => { while (next < all.length) { const m = all[next++]; if (!(await media.load(m))) gone.add(m); } }));
-  if (gone.size) { for (const s of trip.stops) s.media = (s.media || []).filter(m => !gone.has(m)); note(`${gone.size} ảnh, video không còn trong trình duyệt này nên đã bỏ ra. Thêm lại từ file gốc nếu cần.`); }
+  for (const m of all) m.lost = gone.has(m); // không bao giờ tự bỏ khỏi hành trình: lần mở sau có thể đọc lại được
+  if (gone.size) note(`${gone.size} ảnh, video chưa đọc được nên tạm không chiếu. Chúng vẫn nằm trong hành trình: thoát hẳn trình duyệt (Cmd + Q) rồi mở lại.`);
   if (all.length) rebuild();
 }
 
@@ -266,18 +269,24 @@ $('musicIn').onchange = async e => {
 };
 $('more').onclick = () => { const show = $('moreMenu').hidden; closePops(); $('moreMenu').hidden = !show; $('more').setAttribute('aria-expanded', String(show)); };
 // Có ảnh thì file lưu gồm: dòng "RECAP1", độ dài phần mô tả, phần mô tả JSON, rồi nội dung từng ảnh/video nối nhau
-$('saveFile').onclick = () => {
-  closePops(); const name = trip.settings.title || 'hanh-trinh', ids = [...new Set(trip.stops.flatMap(s => (s.media || []).map(m => m.id)))].filter(id => media.files.has(id));
-  let blob; if (!ids.length) blob = new Blob([JSON.stringify(trip, null, 1)], { type: 'application/json' }); else {
-    const files = ids.map(id => media.files.get(id)), head = new TextEncoder().encode(JSON.stringify({ ...trip, files: files.map((f, i) => ({ id: ids[i], size: f.size, type: f.type })) }));
-    blob = new Blob([`RECAP1\n${head.length}\n`, head, ...files]);
+$('saveFile').onclick = async () => {
+  closePops(); const name = trip.settings.title || 'hanh-trinh', items = new Map(trip.stops.flatMap(s => (s.media || []).map(m => [m.id, m]))), files = [], miss = [];
+  for (const [id, m] of items) {
+    let b = await media.blob(id).catch(() => null);
+    if (!b && m.type === 'image' && media.pics.has(id)) b = await new Promise(r => media.pics.get(id).toBlob(r, 'image/jpeg', .92)); // còn bản xem thử thì cứu bản đó
+    if (b) files.push([id, b]); else miss.push(m.name);
   }
-  const a = el('a', { href: URL.createObjectURL(blob), download: name + (ids.length ? '.recap' : '.json') }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4);
+  let blob; if (!files.length) blob = new Blob([JSON.stringify(trip, null, 1)], { type: 'application/json' }); else {
+    const head = new TextEncoder().encode(JSON.stringify({ ...trip, files: files.map(([id, b]) => ({ id, size: b.size, type: b.type })) }));
+    blob = new Blob([`RECAP1\n${head.length}\n`, head, ...files.map(([, b]) => b)]);
+  }
+  const a = el('a', { href: URL.createObjectURL(blob), download: name + (files.length ? '.recap' : '.json') }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e5);
+  note(miss.length ? `Đã lưu file, nhưng thiếu ${miss.length} ảnh, video không đọc được: ${miss.slice(0, 3).join(', ')}.` : `Đã lưu hành trình${files.length ? ` kèm ${files.length} ảnh, video` : ''} ra file, ${(blob.size / 1e6).toFixed(1)} MB.`);
 };
 async function readTrip(f) {
   const m = /^RECAP1\n(\d+)\n/.exec(await f.slice(0, 40).text()); if (!m) return JSON.parse(await f.text());
   let at = m[0].length + +m[1]; const head = JSON.parse(await f.slice(m[0].length, at).text());
-  for (const { id, size, type } of Array.isArray(head.files) ? head.files : []) { const b = f.slice(at, at += size, type); media.files.set(id, b); await media.keep(id, b).catch(e => console.warn(e)); }
+  for (const { id, size, type } of Array.isArray(head.files) ? head.files : []) { await media.put(id, f.slice(at, at += size, type)); }
   return head;
 }
 $('openFile').onclick = () => { closePops(); $('fileIn').click(); };
@@ -301,7 +310,7 @@ $('export').onclick = async () => {
     $('vid').src = blobUrl; $('dl').href = blobUrl; $('dl').download = fileName;
     const up = LOCAL && await fetch(`/api/video?name=${encodeURIComponent(fileName)}`, { method: 'PUT', body: r.blob }).then(x => x.ok).catch(() => false);
     $('reveal').hidden = !up; $('dl').classList.toggle('primary', !up); $('close').classList.toggle('primary', up);
-    $('doneText').textContent = `${r.W}×${r.H}, ${mmss(tl.duration)}, ${(r.blob.size / 1e6).toFixed(0)} MB. ` + (up ? `Đã lưu vào thư mục videos: ${fileName}.` : LOCAL ? 'Chưa lưu được vào thư mục videos, bấm Tải về để giữ lại.' : 'Bấm Tải về để lưu video vào máy.') + (r.late ? ` Có ${r.late} khung hình bản đồ tải chưa kịp, nên kiểm tra mạng rồi xuất lại nếu thấy chỗ mờ.` : '');
+    $('doneText').textContent = `${r.W}×${r.H}, ${mmss(tl.duration)}, ${(r.blob.size / 1e6).toFixed(0)} MB. ` + (up ? `Đã lưu vào thư mục videos: ${fileName}.` : LOCAL ? 'Chưa lưu được vào thư mục videos, bấm Tải về để giữ lại.' : 'Bấm Tải về để lưu video vào máy.') + (r.late ? ` Có ${r.late} khung hình bản đồ tải chưa kịp, nên kiểm tra mạng rồi xuất lại nếu thấy chỗ mờ.` : '') + (r.low.length ? ` Có ${r.low.length} ảnh, video không đọc được file nên dùng bản xem thử, kém nét hơn: ${r.low.slice(0, 3).join(', ')}.` : '');
     panel('done'); window.lastExport = { fileName, late: r.late, seconds: r.seconds };
   } catch (e) {
     if (e.name === 'AbortError') $('dlg').close(); else { console.error(e); $('failText').textContent = e.message; panel('failed'); }
@@ -330,6 +339,6 @@ try {
   new ResizeObserver(() => { if (!busy) { fitStage(); draw(); } }).observe($('stagebox'));
   fixRoads(); rebuild();
   scene.flagsReady().then(draw);
-  (loading = loadMedia()).then(() => restored && media.sweep(new Set(trip.stops.flatMap(s => (s.media || []).map(m => m.id))))).catch(e => console.warn(e));
+  (loading = loadMedia()).catch(e => console.warn(e));
   Object.assign(window, { scene, app: { get tl() { return tl; }, get trip() { return trip; }, seek(t) { now = t; draw(); }, rebuild, fixRoads } });
 } catch (e) { console.error(e); note('Không mở được bản đồ: ' + e.message + '. Cần trình duyệt có WebGL (nên dùng Google Chrome).'); }

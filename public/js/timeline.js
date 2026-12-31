@@ -52,7 +52,7 @@ export function buildTimeline(trip, countryOf = () => null) {
   let t = INTRO;
   // Dừng lại chiếu ảnh, video của một điểm
   const show = i => {
-    const list = stops[i].media || []; if (!list.length) return;
+    const list = (stops[i].media || []).filter(m => !m.lost); if (!list.length) return;
     const t0 = t + .15; let s = t0;
     const items = list.map(m => { const len = m.type === 'video' ? m.len / (m.rate || 1) : trip.settings.photoTime, it = { m, s, len, cut: Math.min(CUT, len * .7) }; s += len; // ảnh hiện ngắn thì hiệu ứng vào cũng phải ngắn theo
       return it; });

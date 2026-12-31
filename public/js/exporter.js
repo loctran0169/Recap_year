@@ -34,7 +34,7 @@ export async function exportVideo({ scene, tl, media, quality, fps, music, onPro
     }
     video.close();
     await output.finalize();
-    return { blob: new Blob([output.target.buffer], { type: 'video/mp4' }), W, H, late, seconds: (performance.now() - began) / 1000 };
+    return { low: [...media.out.low].map(m => m.name), blob: new Blob([output.target.buffer], { type: 'video/mp4' }), W, H, late, seconds: (performance.now() - began) / 1000 };
   } catch (e) { if (output.state !== 'finalized') await output.cancel().catch(() => {}); throw e; }
   finally { await media.end(); }
 }
