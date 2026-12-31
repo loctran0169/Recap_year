@@ -14,7 +14,7 @@ Nên dùng Google Chrome (cần WebGL và bộ nén video WebCodecs). Phải có
 
 ## Đưa lên mạng
 
-Bản công khai: https://recap-year.netlify.app `[đã chạy]` 2026-12-31 (mở và xuất video bằng Chrome). Site đã nối với repo này (cấu hình ở `netlify.toml`), nhưng push `main` chỉ tự đăng khi app Netlify trên GitHub được cấp quyền đọc repo `[chưa chạy được]`. Đăng tay: `npm run build && netlify deploy --prod --no-build --dir dist --site 58f3be4f-5d76-474e-b9cf-db378746d4a1`. Không có server: video dựng và nén ngay trong trình duyệt người xem. Trang gửi header noindex nên không lên Google.
+Bản công khai: https://recap-year.netlify.app `[đã chạy]` 2026-12-31 (mở và xuất video bằng Chrome). Push `main` là Netlify tự dựng và đăng (cấu hình ở `netlify.toml`) `[đã chạy]` 2026-12-31. Đăng tay: `npm run build && netlify deploy --prod --no-build --dir dist --site 58f3be4f-5d76-474e-b9cf-db378746d4a1`. Không có server: video dựng và nén ngay trong trình duyệt người xem. Trang gửi header noindex nên không lên Google.
 
 ## Có gì
 
