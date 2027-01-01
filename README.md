@@ -25,7 +25,7 @@ Bản công khai: https://recap-year.netlify.app `[đã chạy]` 2026-12-31 (m�
 - Ảnh, video được cất cả nội dung trong trình duyệt nên xoá hay chuyển file gốc không sao. File nào đọc lỗi thì vẫn ở trong hành trình, đánh dấu "!", không tự bị xoá. Bản trước 2026-12-31 21:00 cất kiểu cũ: trên Safari file gốc mất thì báo lỗi `createImageBitmap`, thoát hẳn Safari rồi mở lại là đọc được và tự cất lại kiểu mới. `[đã chạy]` trên nhân Safari 26.1 và Chrome.
 - Khung 16:9, 9:16, 4:5, 1:1; bản đồ vệ tinh, tối, sáng; chữ Việt hoặc Anh; nhạc nền; 1080p, 2K, 4K; 30 hoặc 60 khung/giây.
 - Hành trình tự lưu trong trình duyệt. Muốn mang sang máy khác: Khác → Lưu hành trình ra file (có ảnh thì ra file `.recap` chứa luôn ảnh, video). Ảnh, video cất trong trình duyệt (IndexedDB), không gửi lên đâu. File nhạc không được lưu, mở lại trang thì chọn lại.
-- Chạy trên máy: video xuất ra nằm ở `videos/` (không đưa vào git). Bản trên mạng: bấm Tải về.
+- Chạy trên máy: video xuất ra nằm ở `videos/` (không đưa vào git). Bản trên mạng: video chưa tự lưu, phải bấm Lưu video (vào thư mục Tải về); iPhone, iPad có nút Lưu vào Ảnh mở bảng chia sẻ, chọn Lưu video. Đóng khi chưa lưu thì web nhắc một lần.
 - `hanh-trinh/recap-2026.json`: hành trình 2026, mở bằng Khác → Mở file hành trình.
 
 ## Dữ liệu lấy từ đâu

@@ -294,7 +294,9 @@ $('fileIn').onchange = async e => { const f = e.target.files[0]; e.target.value 
 $('clearAll').onclick = () => { closePops(); if (trip.stops.length && confirm(`Xoá cả ${trip.stops.length} điểm? Muốn giữ lại thì lưu ra file trước.`)) { trip.stops = []; rebuild({ keep: false }); } };
 
 // ---------- Xuất video ----------
-let abort = null, fileName = '', blobUrl = null, awake = null;
+let abort = null, fileName = '', blobUrl = null, awake = null, shareFile = null, saved = true, warned = false;
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); // iPad tự nhận là máy Mac
+const saveNote = (text, warn) => { $('saveText').textContent = text; $('saveText').classList.toggle('warn', !!warn); };
 const panel = name => { for (const k of ['working', 'done', 'failed']) $(k).hidden = k !== name; if (!$('dlg').open) $('dlg').showModal(); };
 const left = s => s < 60 ? `${Math.ceil(s)} giây` : `${Math.floor(s / 60)} phút ${Math.round(s % 60)} giây`;
 $('export').onclick = async () => {
@@ -309,16 +311,34 @@ $('export').onclick = async () => {
     if (blobUrl) URL.revokeObjectURL(blobUrl); blobUrl = URL.createObjectURL(r.blob);
     $('vid').src = blobUrl; $('dl').href = blobUrl; $('dl').download = fileName;
     const up = LOCAL && await fetch(`/api/video?name=${encodeURIComponent(fileName)}`, { method: 'PUT', body: r.blob }).then(x => x.ok).catch(() => false);
-    $('reveal').hidden = !up; $('dl').classList.toggle('primary', !up); $('close').classList.toggle('primary', up);
-    $('doneText').textContent = `${r.W}×${r.H}, ${mmss(tl.duration)}, ${(r.blob.size / 1e6).toFixed(0)} MB. ` + (up ? `Đã lưu vào thư mục videos: ${fileName}.` : LOCAL ? 'Chưa lưu được vào thư mục videos, bấm Tải về để giữ lại.' : 'Bấm Tải về để lưu video vào máy.') + (r.late ? ` Có ${r.late} khung hình bản đồ tải chưa kịp, nên kiểm tra mạng rồi xuất lại nếu thấy chỗ mờ.` : '') + (r.low.length ? ` Có ${r.low.length} ảnh, video không đọc được file nên dùng bản xem thử, kém nét hơn: ${r.low.slice(0, 3).join(', ')}.` : '');
+    shareFile = IOS ? new File([r.blob], fileName, { type: 'video/mp4' }) : null; if (shareFile && !navigator.canShare?.({ files: [shareFile] })) shareFile = null;
+    $('reveal').hidden = !up; $('share').hidden = !shareFile; $('dl').textContent = up || shareFile ? 'Tải về' : 'Lưu video'; $('dl').classList.toggle('primary', !up && !shareFile);
+    $('close').textContent = 'Đóng'; $('close').classList.toggle('primary', up); saved = up; warned = false;
+    saveNote(up ? `Đã lưu vào thư mục videos: ${fileName}.` : `Video chưa nằm trong máy. Bấm ${shareFile ? 'Lưu vào Ảnh' : 'Lưu video'} để giữ lại.`, !up);
+    $('doneText').textContent = `${r.W}×${r.H}, ${mmss(tl.duration)}, ${(r.blob.size / 1e6).toFixed(0)} MB.` + (r.late ? ` Có ${r.late} khung hình bản đồ tải chưa kịp, nên kiểm tra mạng rồi xuất lại nếu thấy chỗ mờ.` : '') + (r.low.length ? ` Có ${r.low.length} ảnh, video không đọc được file nên dùng bản xem thử, kém nét hơn: ${r.low.slice(0, 3).join(', ')}.` : '');
     panel('done'); window.lastExport = { fileName, late: r.late, seconds: r.seconds };
   } catch (e) {
     if (e.name === 'AbortError') $('dlg').close(); else { console.error(e); $('failText').textContent = e.message; panel('failed'); }
   } finally { awake?.release?.(); busy = false; fitStage(); draw(); }
 };
 $('cancel').onclick = () => abort?.abort();
+// Đóng khi video chưa lưu: lần đầu nhắc, bấm lần nữa mới bỏ
+const mayClose = () => {
+  if (saved || warned || $('done').hidden) return true;
+  warned = true; $('close').textContent = 'Bỏ video này';
+  saveNote(`Video chưa được lưu, đóng bây giờ là mất, phải xuất lại. Bấm ${shareFile ? 'Lưu vào Ảnh' : 'Lưu video'} để giữ.`, true); return false;
+};
 $('dlg').oncancel = e => { if (busy) { e.preventDefault(); abort?.abort(); } };
-$('close').onclick = $('closeFail').onclick = () => { $('vid').pause(); $('dlg').close(); };
+$('dlg').onclose = () => { if (!mayClose()) $('dlg').showModal(); else $('vid').pause(); }; // phím Esc, nút quay lại của Android: trình duyệt không cho chặn, nên mở lại kèm lời nhắc
+$('close').onclick = $('closeFail').onclick = () => { if (!mayClose()) return; $('vid').pause(); $('dlg').close(); };
+const kept = text => { saved = true; $('close').textContent = 'Đóng'; saveNote(text); };
+$('dl').onclick = () => kept(IOS ? `Đang tải về. Xem trong app Tệp, mục Tải về: ${fileName}` : `Đang tải về. Xem trong thư mục Tải về (Downloads): ${fileName}`);
+// iPhone, iPad: bảng chia sẻ có mục Lưu video, vào thẳng app Ảnh. Android không có mục đó nên tải về như thường
+$('share').onclick = async () => {
+  $('vid').pause();
+  try { await navigator.share({ files: [shareFile] }); kept('Nếu vừa chọn Lưu video thì video đã nằm trong app Ảnh.'); }
+  catch (e) { if (e.name === 'AbortError') { if (!saved) saveNote('Chưa lưu. Bấm Lưu vào Ảnh rồi chọn Lưu video.', true); } else { console.warn(e); saveNote('Không mở được bảng chia sẻ. Bấm Tải về để lưu.', true); } }
+};
 $('reveal').onclick = () => fetch(`/api/reveal?name=${encodeURIComponent(fileName)}`, { method: 'POST' });
 
 // ---------- Khung xem thử ----------
